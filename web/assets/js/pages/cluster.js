@@ -3,7 +3,9 @@
 // sends a node a command (a ping, or a container run, stopped or removed), removes a node, or makes a join token to add
 // one ("Cluster" 2). Under the workers the floating addresses, each with the worker holding it; an administrator adds
 // or a range of them, or removes one. An administrator names the cluster ("Cluster" 18). The shared storage is on the
-// Integrations page ("Cluster" 23); its table and dialog are here, beside the node names they show.
+// Integrations page ("Cluster" 23); its table and dialog are here, beside the node names they show. An administrator
+// drains a node, so it takes no new workloads and the managers move what may move off it live, or ends the drain
+// ("Cluster" 44).
 
 import { h, mount, ago, when, shortId, bytes } from '../dom.js';
 import { get, post, put, del } from '../api.js';
@@ -143,7 +145,7 @@ function nodeTable(list, raft, reload) {
       { label: t('pages.cluster.health'), cell: (n) => { const hl = (n.liveness || {}).health || 'unreachable'; return status({ tone: HEALTH_TONES[hl] || 'info', line: true }, tOr(`pages.cluster.health_word.${hl}`, hl)); }, sort: (n) => (n.liveness || {}).health || '' },
       { label: t('pages.cluster.heard'), cell: (n) => { const ms = (n.liveness || {}).last_heard_ms_ago; return ms == null ? '' : h('span', { class: 'nowrap' }, t('pages.cluster.seconds', { n: (ms / 1000).toFixed(1) })); } },
       { label: t('pages.cluster.via'), cell: (n) => managerLink(heardBy(n, raft)) },
-      { label: t('pages.cluster.fencing'), cell: (n) => { const f = n.fencing || {}; const st = f.state || 'none'; return st === 'none' ? h('span', { class: 'sub' }, t('pages.cluster.fence.none')) : h('span', { title: f.message || '' }, status({ tone: FENCE_TONES[st] || 'info' }, tOr(`pages.cluster.fence.${st}`, st))); }, sort: (n) => (n.fencing || {}).state || '' },
+      { label: t('pages.cluster.fencing'), cell: (n) => { const f = n.fencing || {}; const st = f.state || 'none'; const drained = n.draining ? h('span', { title: t('pages.cluster.draining_help') }, status({ tone: 'warning' }, t('pages.cluster.draining'))) : null; return h('span', { class: 'row nowrap' }, st === 'none' ? h('span', { class: 'sub' }, t('pages.cluster.fence.none')) : h('span', { title: f.message || '' }, status({ tone: FENCE_TONES[st] || 'info' }, tOr(`pages.cluster.fence.${st}`, st))), drained); }, sort: (n) => `${(n.fencing || {}).state || ''}${n.draining ? 'd' : ''}` },
       { label: t('pages.cluster.docker'), cell: (n) => (n.report && n.report.docker_version) || '' },
       { label: t('pages.cluster.worker'), cell: workerVersion, sort: (n) => (n.worker_outdated ? 0 : 1) },
       { label: t('pages.cluster.labels'), cell: (n) => h('span', { class: 'truncate sub' }, labels(n)) },
@@ -153,12 +155,13 @@ function nodeTable(list, raft, reload) {
         button({ size: 'sm', onClick: () => runDialog(n) }, t('pages.cluster.run')),
         button({ size: 'sm', onClick: () => workloadDialog(n) }, t('pages.cluster.workload')),
         button({ size: 'sm', onClick: () => labelsDialog(n, reload) }, t('pages.cluster.labels')),
+        n.draining ? button({ size: 'sm', onClick: () => undrain(n, reload) }, t('pages.cluster.undrain')) : button({ size: 'sm', onClick: () => drain(n, reload) }, t('pages.cluster.drain')),
         button({ size: 'sm', variant: 'danger', onClick: () => removeNode(n, reload) }, t('common.remove'))) }] : []),
     ],
   });
 }
 
-const EVENT_TONES = { connected: 'good', enrolled: 'good', disconnected: 'warning', removed: 'critical', command_expired: 'warning', health: 'info', manager_joined: 'good', recovery: 'warning', floating: 'info' };
+const EVENT_TONES = { connected: 'good', enrolled: 'good', disconnected: 'warning', removed: 'critical', command_expired: 'warning', health: 'info', manager_joined: 'good', recovery: 'warning', floating: 'info', drain: 'warning', workload_moving: 'info', workload_moved: 'good' };
 function eventTable(list) {
   const rows = list.slice(-50).reverse();
   return table({
@@ -258,6 +261,24 @@ async function authorize(n, reload) {
   const name = nodeName(n);
   if (!(await confirm({ title: t('pages.cluster.authorize_title', { name }), body: t('pages.cluster.authorize_body'), action: t('pages.cluster.authorize'), danger: false }))) return;
   try { await post(`/api/cluster/nodes/${encodeURIComponent(n.id)}/authorize`, {}); toast({ text: t('pages.cluster.authorized', { name }), tone: 'good' }); reload(); } catch (e) { toast({ text: e.message, tone: 'critical' }); }
+}
+
+/** Drains a node ("Cluster" 44): no new workloads, and the managers move what may move off it, live. */
+async function drain(n, reload) {
+  const name = nodeName(n);
+  if (!(await confirm({ title: t('pages.cluster.drain_title', { name }), body: t('pages.cluster.drain_body'), action: t('pages.cluster.drain'), danger: false }))) return;
+  try {
+    const r = await post(`/api/cluster/nodes/${encodeURIComponent(n.id)}/drain`, {});
+    const stay = Object.keys(r.staying || {}).length;
+    toast({ text: t('pages.cluster.drain_started', { name, n: (r.on_node || []).length - stay, stay }), tone: 'good' });
+    reload();
+  } catch (e) { toast({ text: e.message, tone: 'critical' }); }
+}
+
+/** Ends a drain: the node takes workloads again, and what moved stays where it went. */
+async function undrain(n, reload) {
+  const name = nodeName(n);
+  try { await del(`/api/cluster/nodes/${encodeURIComponent(n.id)}/drain`); toast({ text: t('pages.cluster.undrained', { name }), tone: 'good' }); reload(); } catch (e) { toast({ text: e.message, tone: 'critical' }); }
 }
 
 async function removeNode(n, reload) {

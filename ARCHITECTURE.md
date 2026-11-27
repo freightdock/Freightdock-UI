@@ -289,7 +289,10 @@ managers' answer; an administrator renames it there, "Cluster" 12) with their he
 latest events, asked again every three seconds; an administrator pings a node, runs, stops or removes a container on
 it, sets its labels (`PUT /api/cluster/nodes/{id}/labels`, "Cluster" 5; the labels column shows the worker's own and
 the cluster's merged), authorizes one that came back fenced (`POST /api/cluster/nodes/{id}/authorize`, "Cluster" 6;
-the Fencing column shows the managers' fencing state with its message as a tooltip), removes it, or makes a join token for a worker or a manager.
+the Fencing column shows the managers' fencing state with its message as a tooltip, and Draining beside it), drains it
+or ends its drain (`/api/cluster/nodes/{id}/drain`, "Cluster" 44), removes it, or makes a join token for a worker or a manager.
+On the stacks page an administrator moves a workload to another worker (`POST /api/cluster/workloads/{id}/move`,
+"Cluster" 44); a workload moving live says which worker's copy serves it meanwhile (`moving_from`).
 The cluster's shared storage (`/api/cluster/storage`, "Cluster" 21) is on the Integrations page
 (`pages/integrations.js`, "Cluster" 23), added or removed by an administrator (a CephFS with its keys, passed through
 and never kept). Under it `pages/ceph.js` ("Cluster" 34) follows the Ceph setup the managers run

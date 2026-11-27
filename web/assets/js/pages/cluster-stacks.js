@@ -4,6 +4,7 @@
 // Placement and the containers themselves are the manager's. Each stack says how each of its services is reached from
 // outside the cluster ("Cluster" 17, 19): on a pool address (an exposure, never in the Compose file) or not at all
 // (internal only), with the ports its Compose file asks for that open nothing; an administrator sets the exposures.
+// An administrator moves a workload to another worker, live ("Cluster" 44).
 
 import { h, mount, ago, when, shortId } from '../dom.js';
 import { get, post, put, del } from '../api.js';
@@ -18,6 +19,7 @@ import { button } from '../../finui/components/button/button.js';
 import { emptyState } from '../../finui/components/empty/empty.js';
 import { openModal } from '../../finui/components/modal/modal.js';
 import { segmented } from '../../finui/components/segmented/segmented.js';
+import { checkbox } from '../../finui/components/choice/choice.js';
 import { toast } from '../../finui/components/toast/toast.js';
 import { t, tOr } from '../i18n.js';
 import { nodeName as shownName, labelText } from './cluster.js';
@@ -26,6 +28,8 @@ import { exposureEditor } from './cluster-deploy.js';
 const EVERY_MS = 3000;
 /** The nodes' shown names by id, from the last load. */
 let names = new Map();
+/** The nodes as last loaded, for the move dialog. */
+let nodeList = [];
 const TONES = { running: 'good', stopped: 'info', exited: 'info', pending: 'warning', failed: 'critical', unplaced: 'critical', unknown: 'warning', fenced: 'critical' };
 const sec = (ms) => Math.floor((ms || 0) / 1000);
 /** The managers' own stack, the UI: changed with `freightdock-manager ui`, reached on its pool address like any stack. */
@@ -83,6 +87,7 @@ export function clusterStacksPage({ el, signal }) {
     draw: ({ c, stacks, recoveries, nodes }) => {
       // Nodes by the name given them in Freightdock ("Cluster" 12), else their hostname.
       names = new Map((nodes || []).map((n) => [n.id, shownName(n)]));
+      nodeList = nodes || [];
       mount(head, pageHeader(t('pages.cluster_stacks.title'), t('pages.cluster_stacks.sub'),
         c.connected && isAdmin() ? button({ size: 'sm', variant: 'primary', href: '/cluster/stacks/new' }, t('pages.cluster_stacks.deploy')) : null));
       if (!c.connected) { mount(bar); barFor = ''; return emptyState(t('pages.cluster.not_connected'), t('pages.cluster.not_connected_text')); }
@@ -126,7 +131,7 @@ function stackCard(s, reload) {
       s.subnet ? h('span', { class: 'mono' }, ` · ${t('pages.cluster_stacks.network', { subnet: s.subnet })}`) : null,
       h('span', null, ` · ${(s.nodes || []).length ? t('pages.cluster_stacks.runs_on', { nodes: s.nodes.map((id) => names.get(id) || shortId(id)).join(', ') }) : t('pages.cluster_stacks.runs_anywhere')}`)),
     actions,
-    body: h('div', { class: 'stack' }, s.description ? h('p', null, s.description) : null, modeLine(s), workloadTable(w), reachTable(s), volumesLine(s)),
+    body: h('div', { class: 'stack' }, s.description ? h('p', null, s.description) : null, modeLine(s), workloadTable(w, reload), reachTable(s), volumesLine(s)),
   });
 }
 
@@ -213,7 +218,7 @@ function lastLine(c) {
   return `${tOr(`pages.cluster_stacks.op.${c.op && c.op.op}`, (c.op && c.op.op) || '')}: ${tOr(`pages.cluster_stacks.cmd.${c.status}`, c.status)}${c.message ? `, ${c.message}` : ''}`;
 }
 
-function workloadTable(rows) {
+function workloadTable(rows, reload) {
   return table({
     rows, filter: false, dense: true, empty: [t('pages.cluster_stacks.no_workloads'), ''],
     columns: [
@@ -225,8 +230,42 @@ function workloadTable(rows) {
       { label: t('pages.cluster_stacks.container'), cell: (w) => (w.actual ? h('span', { class: 'sub' }, `${w.actual.state}${w.actual.state === 'exited' ? ` (${w.actual.exit_code})` : ''}`) : '') },
       { label: t('pages.cluster_stacks.last'), cell: (w) => (w.waits_for
         ? h('span', { class: 'sub' }, t('pages.cluster_stacks.waits_for', { node: names.get(w.waits_for) || shortId(w.waits_for) }))
-        : h('span', { class: 'truncate sub', title: lastLine(w.last_command) }, lastLine(w.last_command))) },
+        : w.moving_from
+          ? status({ tone: 'info', line: true }, t('pages.cluster_stacks.moving_from', { node: names.get(w.moving_from) || shortId(w.moving_from) }))
+          : h('span', { class: 'truncate sub', title: lastLine(w.last_command) }, lastLine(w.last_command))) },
+      ...(isAdmin() ? [{ label: '', nosort: true, cell: (w) => (w.node_id ? button({ size: 'sm', onClick: () => moveDialog(w, reload) }, t('pages.cluster_stacks.move')) : null) }] : []),
     ],
+  });
+}
+
+/** Moves a workload to another worker ("Cluster" 44): one chosen, or where the managers' placement puts it. Live,
+ *  unless it writes a volume for one; one pinned or with its data on its worker only when forced, and the dialog says
+ *  what forcing leaves behind. */
+function moveDialog(w, reload) {
+  const others = nodeList.filter((n) => n.id !== w.node_id && !n.draining && ((n.fencing || {}).state || 'none') === 'none');
+  const select = h('select', { class: 'fui-field__input', id: 'mv-node' },
+    h('option', { value: '' }, t('pages.cluster_stacks.move_anywhere')),
+    others.map((n) => h('option', { value: n.id }, shownName(n))));
+  const risky = w.recovery === 'pinned' || w.recovery === 'local_data';
+  let force = false;
+  const forceBox = risky ? checkbox({ label: t('pages.cluster_stacks.move_force'), help: t(`pages.cluster_stacks.move_force_${w.recovery}`), onChange: (on) => { force = on; } }) : null;
+  const err = h('p', { class: 'fui-field__error', role: 'alert' });
+  const go = button({ variant: 'primary', type: 'submit' }, t('pages.cluster_stacks.move'));
+  const form = h('form', { class: 'stack', novalidate: true },
+    h('p', null, t('pages.cluster_stacks.move_body')),
+    h('div', { class: 'fui-field' }, h('label', { class: 'fui-field__label', htmlFor: 'mv-node' }, t('pages.cluster_stacks.move_to')), select), forceBox, err,
+    h('div', { class: 'row row--end' }, go));
+  const m = openModal({ title: t('pages.cluster_stacks.move_title', { id: w.id }), body: form, initialFocus: select });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    try {
+      const r = await post(`/api/cluster/workloads/${encodeURIComponent(w.id)}/move`, { node: select.value || null, force });
+      m.close();
+      const word = { live: 'move_live', stop_first: 'move_stop_first', back: 'move_back' }[r.outcome] || (r.live ? 'move_live' : 'move_stop_first');
+      toast({ text: t(`pages.cluster_stacks.${word}`, { id: w.id, node: names.get(r.node) || r.hostname || '' }), tone: 'good' });
+      reload();
+    } catch (x) { go.disabled = false; err.textContent = x.message; }
   });
 }
 

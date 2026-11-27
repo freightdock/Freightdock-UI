@@ -93,6 +93,10 @@ pub const RULES: &[(&str, &str, Rule)] = &[
     ("POST", "/api/cluster/nodes/{id}/commands", Admin),
     ("PUT", "/api/cluster/nodes/{id}/labels", Admin),
     ("POST", "/api/cluster/nodes/{id}/authorize", Admin),
+    ("GET", "/api/cluster/nodes/{id}/drain", Session),
+    ("POST", "/api/cluster/nodes/{id}/drain", Admin),
+    ("DELETE", "/api/cluster/nodes/{id}/drain", Admin),
+    ("POST", "/api/cluster/workloads/{id}/move", Admin),
     // A node's Docker: its containers' environment and logs may hold secrets, so even a look is an Administrator's.
     ("GET", "/api/cluster/nodes/{id}/docker", Node),
     ("GET", "/api/cluster/nodes/{id}/shell", Admin),

@@ -1632,3 +1632,12 @@ registries, templates, teams) and describe nothing here.
     a number is; one nobody measured is said so, never shown as nothing, and is left out of a sum. Reason: a size is
     only as good as its last measure, and walking big folders on every heartbeat would load the storage for a page
     looked at now and then.
+44. Live migration (2026-11-25, owner's wish): an Administrator moves a workload to another worker from the stacks
+    page (one chosen, or where the managers' placement puts it), and drains a worker from the Cluster page (it takes
+    no new workloads and the managers move what may move off it), or ends the drain. The managers decide and do all
+    of it (`POST /v1/workloads/{id}/move`, `/v1/nodes/{id}/drain`): a move is live, the new copy started while the
+    old one serves, unless it writes a volume for one; one pinned or keeping its data on its worker is moved only
+    when the person ticks Move anyway, and the dialog says what that leaves behind. Only the node and `force` go to
+    the managers, and a move, a drain and its end are on record (`cluster.workload.move` with where and how,
+    `cluster.node.drain`, `cluster.node.undrain`); a look at a drain is not. Reason: moving is placement, which is
+    the managers' alone, and a forced move loses data, so it is never the default and always on record.

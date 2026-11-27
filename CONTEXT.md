@@ -139,6 +139,9 @@ read-only token only reads.
 | `DELETE /api/cluster/nodes/{id}` | admin | the node out of the cluster |
 | `PUT /api/cluster/nodes/{id}/labels` | admin | `{labels}`: the node's cluster labels, all of them |
 | `POST /api/cluster/nodes/{id}/authorize` | admin | a node that came back fenced runs workloads again |
+| `GET /api/cluster/nodes/{id}/drain` | session | how a drain of the node goes: `{draining, on_node, leaving, staying, done}` ("Cluster" 44) |
+| `POST /api/cluster/nodes/{id}/drain`, `DELETE` | admin | drain the node (no new workloads; the managers move what may move off it, live), or end the drain; on record ("Cluster" 44) |
+| `POST /api/cluster/workloads/{id}/move` | admin | `{node?, force?}`: the workload moved to that worker, or where the managers place it; live unless it writes a volume for one; `{workload, node, hostname, live, from}` ("Cluster" 44) |
 | `GET /api/cluster/recoveries?stack=` | session | the managers' recovery history, newest first |
 | `POST /api/cluster/join-tokens` | admin | `{kind: worker or manager, ttl_s?}`: `{token}`, shown once |
 | `GET /api/cluster/stacks`, `GET /api/cluster/stacks/{name}` | session | the manager's stacks with their workloads; one with its Compose file |

@@ -219,6 +219,8 @@ pub fn router() -> Router<App> {
         .route("/api/cluster/nodes/{id}/commands", post(command))
         .route("/api/cluster/nodes/{id}/labels", axum::routing::put(set_labels))
         .route("/api/cluster/nodes/{id}/authorize", post(authorize))
+        .route("/api/cluster/nodes/{id}/drain", get(drain_status).post(drain).delete(undrain))
+        .route("/api/cluster/workloads/{id}/move", post(move_workload))
         .route("/api/cluster/nodes/{id}/docker", get(docker_read).post(docker_change))
         .route("/api/cluster/grants", get(crate::grants::list).post(crate::grants::add))
         .route("/api/cluster/grants/{id}", axum::routing::delete(crate::grants::remove))
@@ -515,6 +517,56 @@ async fn authorize(State(app): State<App>, a: Authed, Path(id): Path<String>) ->
     id_or_404(&id, "node")?;
     let (_, v) = cluster(&app)?.call(reqwest::Method::POST, &format!("/v1/nodes/{id}/authorize"), None).await?;
     audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.node.authorize", id)).await;
+    Ok(Json(v))
+}
+
+/// How a drain of the node goes ("Cluster" 44): what is on it, what leaves, what stays and why.
+async fn drain_status(State(app): State<App>, _a: Authed, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    id_or_404(&id, "node")?;
+    let (_, v) = cluster(&app)?.call(reqwest::Method::GET, &format!("/v1/nodes/{id}/drain"), None).await?;
+    Ok(Json(v))
+}
+
+/// Drains a node ("Cluster" 44): it takes no new workloads, and the managers move what may move off it, live.
+async fn drain(State(app): State<App>, a: Authed, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    id_or_404(&id, "node")?;
+    let (_, v) = cluster(&app)?.call(reqwest::Method::POST, &format!("/v1/nodes/{id}/drain"), None).await?;
+    audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.node.drain", id)).await;
+    Ok(Json(v))
+}
+
+/// Ends a drain: the node takes workloads again; what moved stays where it went.
+async fn undrain(State(app): State<App>, a: Authed, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    id_or_404(&id, "node")?;
+    let (_, v) = cluster(&app)?.call(reqwest::Method::DELETE, &format!("/v1/nodes/{id}/drain"), None).await?;
+    audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.node.undrain", id)).await;
+    Ok(Json(v))
+}
+
+/// A workload's id as the managers make it: `<stack>.<service>.<n>`.
+fn workload_or_404(id: &str) -> ApiResult<()> {
+    let p: Vec<&str> = id.split('.').collect();
+    let part = |x: &str| !x.is_empty() && x.len() <= 40 && x.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+    if p.len() == 3 && stack_or_404(p[0]).is_ok() && part(p[1]) && p[2].parse::<u32>().is_ok() { Ok(()) } else { Err(ApiError::not_found("workload")) }
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    #[serde(default)]
+    node: Option<String>,
+    #[serde(default)]
+    force: bool,
+}
+
+/// Moves a workload to another node, live ("Cluster" 44): to the node named (id, name or hostname), else where the
+/// managers' placement puts it. Only the node and `force` go to the managers.
+async fn move_workload(State(app): State<App>, a: Authed, Path(id): Path<String>, Json(b): Json<MoveBody>) -> ApiResult<Json<Value>> {
+    workload_or_404(&id)?;
+    let (_, v) = cluster(&app)?.call(reqwest::Method::POST, &format!("/v1/workloads/{id}/move"), Some(json!({ "node": b.node, "force": b.force }))).await?;
+    let to = v["hostname"].as_str().or(v["node"].as_str()).unwrap_or_default();
+    let how = if v["live"] == true { "live" } else { "stop-first" };
+    let detail = Some(format!("to {to}, {how}{}", if b.force { ", forced" } else { "" }));
+    audit::record(&app.db, Some(&a.session.user), a.ip, Entry { action: "cluster.workload.move", target: Some(id), detail }).await;
     Ok(Json(v))
 }
 
@@ -1102,6 +1154,11 @@ pub(crate) mod tests {
                     "POST /v1/join-tokens" => (StatusCode::OK, json!({ "token": "FDCT1-x" }).to_string()),
                     "PUT /v1/nodes/6f1c7c2e-0000-4000-8000-000000000001/labels" => (StatusCode::OK, json!({ "all_labels": got["labels"] }).to_string()),
                     "POST /v1/nodes/6f1c7c2e-0000-4000-8000-000000000001/authorize" => (StatusCode::OK, json!({ "fencing": { "state": "authorized" } }).to_string()),
+                    "GET /v1/nodes/6f1c7c2e-0000-4000-8000-000000000001/drain" => (StatusCode::OK, json!({ "draining": false, "on_node": [], "leaving": [], "staying": {}, "done": false }).to_string()),
+                    "POST /v1/nodes/6f1c7c2e-0000-4000-8000-000000000001/drain" => (StatusCode::OK, json!({ "draining": true, "on_node": ["web.nginx.1"], "leaving": [], "staying": {}, "done": false }).to_string()),
+                    "DELETE /v1/nodes/6f1c7c2e-0000-4000-8000-000000000001/drain" => (StatusCode::OK, json!({ "draining": false, "on_node": [], "leaving": [], "staying": {}, "done": false }).to_string()),
+                    "POST /v1/workloads/web.nginx.1/move" => (StatusCode::OK, json!({ "workload": "web.nginx.1", "node": "6f1c7c2e-0000-4000-8000-000000000002", "hostname": "w2", "live": true, "got": got }).to_string()),
+                    "POST /v1/workloads/web.db.1/move" => (StatusCode::CONFLICT, json!({ "error": "the workload is pinned to its node or keeps its data there: force the move to leave the data behind" }).to_string()),
                     "GET /v1/recoveries?stack=web" => (StatusCode::OK, json!([{ "workload_id": "web.nginx.1", "to": null, "reason": "pinned" }]).to_string()),
                     "GET /v1/stacks" => (StatusCode::OK, json!([{ "name": "web", "workloads": [] }]).to_string()),
                     "POST /v1/stacks" => (StatusCode::CREATED, json!({ "stack": { "name": "web" }, "warnings": [], "got": got }).to_string()),
@@ -1728,6 +1785,55 @@ pub(crate) mod tests {
         assert_eq!((s, b["fencing"]["state"].clone()), (StatusCode::OK, json!("authorized")));
         let action: String = app.db.call(|c| Ok(c.query_row("SELECT action FROM audit ORDER BY id DESC LIMIT 1", [], |r| r.get(0))?)).await.unwrap();
         assert_eq!(action, "cluster.node.authorize");
+    }
+
+    #[tokio::test]
+    async fn an_administrator_drains_a_node_and_gives_it_back_on_record() {
+        let (app, asked, _d) = connected("t0k3n").await;
+        let (cookie, csrf) = signed_in(&app).await;
+        let node = "6f1c7c2e-0000-4000-8000-000000000001";
+        let (s, _, b) = call(&app, get(&format!("/api/cluster/nodes/{node}/drain"), &cookie)).await;
+        assert_eq!((s, b["draining"].clone()), (StatusCode::OK, json!(false)));
+        let req = post(&format!("/api/cluster/nodes/{node}/drain")).header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(json_body(json!({}))).unwrap();
+        let (s, _, b) = call(&app, req).await;
+        assert_eq!((s, b["on_node"].clone()), (StatusCode::OK, json!(["web.nginx.1"])));
+        let req = Request::delete(format!("/api/cluster/nodes/{node}/drain")).header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(Body::empty()).unwrap();
+        assert_eq!(call(&app, req).await.0, StatusCode::OK);
+        let actions: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT action FROM audit ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)).await.unwrap();
+        assert_eq!(actions.iter().filter(|a| a.starts_with("cluster.node.")).collect::<Vec<_>>(), ["cluster.node.drain", "cluster.node.undrain"], "a look is not on record");
+
+        let req = post("/api/cluster/nodes/..%2Fx/drain").header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(json_body(json!({}))).unwrap();
+        let before = asked.lock().unwrap().len();
+        assert_eq!(call(&app, req).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(asked.lock().unwrap().len(), before, "no such id goes to the managers");
+    }
+
+    #[tokio::test]
+    async fn an_administrator_moves_a_workload_with_only_its_node_and_force_passed_on() {
+        let (app, asked, _d) = connected("t0k3n").await;
+        let (cookie, csrf) = signed_in(&app).await;
+        let req = post("/api/cluster/workloads/web.nginx.1/move").header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(json_body(json!({ "node": "w2", "force": false, "extra": "dropped" }))).unwrap();
+        let (s, _, b) = call(&app, req).await;
+        assert_eq!((s, b["live"].clone()), (StatusCode::OK, json!(true)));
+        assert_eq!(b["got"], json!({ "node": "w2", "force": false }), "nothing else goes to the managers");
+        let (action, detail): (String, String) = app.db.call(|c| Ok(c.query_row("SELECT action, detail FROM audit ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).await.unwrap();
+        assert_eq!((action.as_str(), detail.as_str()), ("cluster.workload.move", "to w2, live"));
+
+        let req = post("/api/cluster/workloads/web.nginx.1/move").header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(json_body(json!({}))).unwrap();
+        let (s, _, b) = call(&app, req).await;
+        assert_eq!((s, b["got"].clone()), (StatusCode::OK, json!({ "node": null, "force": false })), "no node: where placement puts it");
+
+        let req = post("/api/cluster/workloads/web.db.1/move").header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(json_body(json!({ "node": "w2" }))).unwrap();
+        let (s, _, b) = call(&app, req).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        assert!(b["error"].as_str().unwrap().contains("force"), "{b}");
+
+        let before = asked.lock().unwrap().len();
+        for bad in ["web", "web.nginx", "Web.nginx.1", "web.nginx.x", "web..1"] {
+            let req = post(&format!("/api/cluster/workloads/{bad}/move")).header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).body(json_body(json!({}))).unwrap();
+            assert_eq!(call(&app, req).await.0, StatusCode::NOT_FOUND, "{bad}");
+        }
+        assert_eq!(asked.lock().unwrap().len(), before, "a bad id goes nowhere");
     }
 
     #[test]
