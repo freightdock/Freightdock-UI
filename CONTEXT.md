@@ -135,6 +135,7 @@ read-only token only reads.
 | `GET /api/cluster/nodes/{id}` | session | one node, with the containers it reports and its name here |
 | `PUT /api/cluster/nodes/{id}/name` | admin | `{name}`: the name it is shown by, also set as its `name` label on the managers; empty takes both away ("Cluster" 12, 30) |
 | `PUT /api/cluster/managers/{id}/name` | admin | `{name}`, by raft id: a manager's name in Freightdock only; empty takes it away ("Cluster" 14) |
+| `DELETE /api/cluster/managers/{id}` | admin | takes the manager out of the cluster for good, by raft id; its name here goes too ("Cluster" 45) |
 | `PUT /api/cluster/name` | admin | `{name}`: the cluster's name in Freightdock only, given back as `name` by `GET /api/cluster`; empty takes it away ("Cluster" 18) |
 | `DELETE /api/cluster/nodes/{id}` | admin | the node out of the cluster |
 | `PUT /api/cluster/nodes/{id}/labels` | admin | `{labels}`: the node's cluster labels, all of them |

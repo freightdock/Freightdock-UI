@@ -1641,3 +1641,10 @@ registries, templates, teams) and describe nothing here.
     the managers, and a move, a drain and its end are on record (`cluster.workload.move` with where and how,
     `cluster.node.drain`, `cluster.node.undrain`); a look at a drain is not. Reason: moving is placement, which is
     the managers' alone, and a forced move loses data, so it is never the default and always on record.
+45. Removing a manager (2026-11-30, owner's wish): an Administrator removes a manager from its page (`DELETE
+    /api/cluster/managers/{id}`, by raft id, on record as `cluster.manager.remove`), offered only while there is
+    more than one voter; the managers decide, so their refusal (the last manager, no majority) is shown as they said
+    it, and the name Freightdock gave it is forgotten with it. Without a majority the manager's page says so and
+    names `freightdock-manager recover`, which runs on a manager's host and so is never offered as a button.
+    Reason: membership is the managers' alone, and recovering from a lost majority is done with the managers
+    stopped, which no page of theirs can do.

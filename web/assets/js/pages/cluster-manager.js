@@ -1,9 +1,14 @@
 // One manager of the cluster: its place in Raft, whether it is heard, the node on its host if any, and the workers
 // whose stream it holds, asked again every few seconds. An administrator gives it a name to be shown by, in
-// Freightdock only ("Cluster" 14): the managers know each other by raft id and address.
+// Freightdock only ("Cluster" 14): the managers know each other by raft id and address. An administrator takes it out
+// of the cluster for good ("Cluster" 45); with no majority of managers left, the page says how the cluster comes back.
 
 import { h, mount, bytes } from '../dom.js';
-import { get, put } from '../api.js';
+import { get, put, del } from '../api.js';
+import { navigate } from '../router.js';
+import { confirm } from '../confirm.js';
+import { toast } from '../../finui/components/toast/toast.js';
+import { callout } from '../../finui/components/callout/callout.js';
 import { isAdmin } from '../state.js';
 import { loadInto, table } from '../view.js';
 import { pageHeader } from '../../finui/components/page-header/page-header.js';
@@ -39,17 +44,30 @@ export function clusterManagerPage({ el, params, signal }) {
       mount(head, pageHeader(managerName(m), m.name ? t('pages.cluster_manager.sub_named', { addr: m.addr }) : t('pages.cluster_manager.sub'),
         h('div', { class: 'row' },
           button({ size: 'sm', href: '/cluster' }, t('pages.cluster_node.back')),
-          isAdmin() ? button({ size: 'sm', onClick: () => rename(m, reload) }, t('pages.cluster_node.rename')) : null)));
+          isAdmin() ? button({ size: 'sm', onClick: () => rename(m, reload) }, t('pages.cluster_node.rename')) : null,
+          isAdmin() && raft.filter((x) => x.voter).length > 1 ? button({ size: 'sm', variant: 'danger', onClick: () => removeManager(m) }, t('common.remove')) : null)));
       const nodes = n || [];
       const local = nodes.find((x) => nodeHost(x) === hostOf(m.addr));
       const heard = nodes.filter((x) => { const b = heardBy(x, raft); return b && b.raft_id === m.raft_id; });
       return h('div', { class: 'stack' },
+        cl.quorate ? null : callout({ tone: 'critical', title: t('pages.cluster_manager.no_quorum'), body: t('pages.cluster_manager.no_quorum_text') }),
         card({ title: t('pages.cluster_node.details'), body: details(m, cl, local) }),
         card({ title: t('pages.cluster_manager.workers'), body: workerTable(heard) }));
     },
   });
   const timer = setInterval(() => { if (!document.hidden) reload(); }, EVERY_MS);
   signal.addEventListener('abort', () => clearInterval(timer));
+}
+
+/** Takes the manager out of the cluster for good; the managers refuse the last one, and without a majority. */
+async function removeManager(m) {
+  const name = managerName(m);
+  if (!(await confirm({ title: t('pages.cluster_manager.remove_title', { name }), body: t('pages.cluster_manager.remove_body') }))) return;
+  try {
+    await del(`/api/cluster/managers/${encodeURIComponent(m.raft_id)}`);
+    toast({ text: t('pages.cluster_manager.removed', { name }), tone: 'good' });
+    navigate('/cluster');
+  } catch (e) { toast({ text: e.message, tone: 'critical' }); }
 }
 
 function details(m, cl, local) {

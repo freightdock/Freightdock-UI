@@ -215,6 +215,7 @@ pub fn router() -> Router<App> {
         .route("/api/cluster/nodes/{id}", get(node).delete(remove_node))
         .route("/api/cluster/nodes/{id}/name", axum::routing::put(rename_node))
         .route("/api/cluster/managers/{id}/name", axum::routing::put(rename_manager))
+        .route("/api/cluster/managers/{id}", axum::routing::delete(remove_manager))
         .route("/api/cluster/name", axum::routing::put(rename_cluster))
         .route("/api/cluster/nodes/{id}/commands", post(command))
         .route("/api/cluster/nodes/{id}/labels", axum::routing::put(set_labels))
@@ -358,6 +359,18 @@ async fn rename_manager(State(app): State<App>, a: Authed, Path(id): Path<String
         return Err(ApiError::not_found("manager"));
     }
     give_name(&app, a, "manager_names", "raft_id", "cluster.manager.rename", id, b.name).await
+}
+
+/// Takes a manager out of the cluster for good, by its raft id ("Cluster" 45); the name given it here goes too.
+async fn remove_manager(State(app): State<App>, a: Authed, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    if id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::not_found("manager"));
+    }
+    cluster(&app)?.call(reqwest::Method::DELETE, &format!("/v1/managers/{id}"), None).await?;
+    let gone = id.clone();
+    app.db.call(move |c| Ok(c.execute("DELETE FROM manager_names WHERE raft_id = ?1", [&gone]).map(|_| ())?)).await?;
+    audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.manager.remove", id)).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn give_name(app: &App, a: Authed, table: &'static str, key: &'static str, action: &'static str, id: String, name: String) -> ApiResult<Json<Value>> {
@@ -1166,6 +1179,8 @@ pub(crate) mod tests {
                     "POST /v1/stacks/web/stop" => (StatusCode::CONFLICT, json!({ "error": "the cluster says no" }).to_string()),
                     "POST /v1/stacks/web/restart" => (StatusCode::OK, json!({ "restarting": 1, "busy": 0 }).to_string()),
                     "DELETE /v1/stacks/web" => (StatusCode::NO_CONTENT, String::new()),
+                    "DELETE /v1/managers/5271529257891035005" => (StatusCode::NO_CONTENT, String::new()),
+                    "DELETE /v1/managers/42" => (StatusCode::CONFLICT, json!({ "error": "it is the last manager: a cluster keeps one" }).to_string()),
                     "GET /v1/nodes/6f1c7c2e-0000-4000-8000-000000000001" => (StatusCode::OK, json!({ "id": "6f1c7c2e-0000-4000-8000-000000000001", "hostname": "docker", "labels": { "zone": "a", "name": "old" }, "containers": [] }).to_string()),
                     "PUT /v1/stacks/web/exposures" => (StatusCode::OK, json!({ "name": "web", "exposures": [{ "service": "nginx", "container_port": 80, "protocol": "tcp", "address": "192.0.2.10", "port": 443 }] }).to_string()),
                     "GET /v1/traffic" => (StatusCode::OK, json!({ "reporting": ["6f1c7c2e-0000-4000-8000-000000000001"], "workloads": [], "flows": [{ "from": { "kind": "outside" }, "to": { "kind": "workload", "id": "web.nginx.1" }, "port": 80, "out_bps": 10 }] }).to_string()),
@@ -1760,6 +1775,27 @@ pub(crate) mod tests {
         assert_eq!((s, b["name"].clone()), (StatusCode::OK, Value::Null), "an empty name gives the address back");
         let (_, _, b) = call(&app, get("/api/cluster", &cookie)).await;
         assert_eq!(b["cluster"]["raft"][0].get("name"), None);
+    }
+
+    #[tokio::test]
+    async fn an_administrator_removes_a_manager_on_record_and_its_name_goes_with_it() {
+        let (app, asked, _d) = connected("t0k3n").await;
+        let (cookie, csrf) = signed_in(&app).await;
+        let id = "5271529257891035005";
+        let rename = Request::put(format!("/api/cluster/managers/{id}/name")).header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).header(header::HOST, "freightdock.test").header(header::CONTENT_TYPE, "application/json").body(json_body(json!({ "name": "core 1" }))).unwrap();
+        assert_eq!(call(&app, rename).await.0, StatusCode::OK);
+        let del = |id: &str| Request::delete(format!("/api/cluster/managers/{id}")).header(header::COOKIE, &cookie).header("x-csrf-token", &csrf).header(header::HOST, "freightdock.test").body(Body::empty()).unwrap();
+
+        assert_eq!(call(&app, del(id)).await.0, StatusCode::NO_CONTENT);
+        assert!(asked.lock().unwrap().iter().any(|l| l == &format!("DELETE /v1/managers/{id}")), "the managers are asked");
+        let (action, target): (String, String) = app.db.call(|c| Ok(c.query_row("SELECT action, target FROM audit ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).await.unwrap();
+        assert_eq!((action.as_str(), target.as_str()), ("cluster.manager.remove", id));
+        let named: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM manager_names", [], |r| r.get(0))?)).await.unwrap();
+        assert_eq!(named, 0, "its name is forgotten");
+
+        let (s, _, b) = call(&app, del("42")).await;
+        assert_eq!((s, b["error"].clone()), (StatusCode::CONFLICT, json!("it is the last manager: a cluster keeps one")), "the managers' refusal, as they said it");
+        assert_eq!(call(&app, del("not-a-raft-id")).await.0, StatusCode::NOT_FOUND, "a raft id is a number");
     }
 
     #[tokio::test]

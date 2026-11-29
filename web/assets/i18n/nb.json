@@ -1215,7 +1215,12 @@
       "applied": "Brukt indeks",
       "worker_here": "Arbeider på verten",
       "name_help": "Vises i Freightdock i stedet for adressen. Managerne beholder raft-id og adresse. Tomt gir adressen tilbake.",
-      "renamed": "Managerens navn er lagret."
+      "renamed": "Managerens navn er lagret.",
+      "remove_title": "Fjerne {name} fra klyngen?",
+      "remove_body": "Manageren forlater klyngen for godt og slippes aldri inn igjen med samme raft-id. Avinstaller den etterpå (install.sh uninstall), eller tøm datamappen før den blir med igjen. For å bytte ut én av tre: legg til den nye manageren først.",
+      "removed": "{name} er ute av klyngen.",
+      "no_quorum": "Ikke noe flertall av managerne svarer",
+      "no_quorum_text": "Ingenting i klyngen kan endres, ikke engang managerne. Få managerne tilbake; er de fleste tapt for godt, kjør freightdock-manager recover på én som er igjen (Managerens README forteller hvordan)."
     },
     "network": {
       "title": "Nettverk",
