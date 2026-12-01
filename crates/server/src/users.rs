@@ -164,6 +164,9 @@ async fn update(State(app): State<App>, admin: Admin, Path(id): Path<i64>, Json(
                     tx.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
                 }
             }
+            if !crate::access::admin::someone_manages_access(&tx)? {
+                return Ok(Err(ApiError::conflict(crate::access::admin::LOCKED_OUT)));
+            }
             tx.commit()?;
             Ok(Ok(old))
         })
@@ -194,6 +197,9 @@ async fn remove(State(app): State<App>, admin: Admin, Path(id): Path<i64>) -> Ap
                 return Ok(Err(ApiError::conflict(LAST_ADMIN)));
             }
             tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
+            if !crate::access::admin::someone_manages_access(&tx)? {
+                return Ok(Err(ApiError::conflict(crate::access::admin::LOCKED_OUT)));
+            }
             tx.commit()?;
             Ok(Ok(name))
         })
@@ -279,10 +285,10 @@ async fn own_password(State(app): State<App>, a: Authed, peer: crate::api::Peer,
 
 // ---------------------------------------------------------------- teams
 
-/// `GET /api/teams`: every team and its members for an Administrator; anybody else, the teams they are in (to share
+/// `GET /api/teams`: every team and its members with Access.Audit on /access; anybody else, the teams they are in (to share
 /// a container or stack with).
 async fn list_teams(State(app): State<App>, a: Authed) -> ApiResult<Json<Value>> {
-    let (uid, admin) = (a.session.user.id, a.session.user.is_admin());
+    let (uid, admin) = (a.session.user.id, a.can("Access.Audit", "/access"));
     let rows = app
         .db
         .call(move |c| {
@@ -370,6 +376,9 @@ async fn update_team(State(app): State<App>, admin: Admin, Path(id): Path<i64>, 
             {
                 return Ok(Err(ApiError::bad("One of those members is not a user.").field("members")));
             }
+            if !crate::access::admin::someone_manages_access(&tx)? {
+                return Ok(Err(ApiError::conflict(crate::access::admin::LOCKED_OUT)));
+            }
             tx.commit()?;
             Ok(Ok(old))
         })
@@ -386,12 +395,16 @@ async fn remove_team(State(app): State<App>, admin: Admin, Path(id): Path<i64>) 
     let name = app
         .db
         .call(move |c| {
-            let name = c.query_row("SELECT name FROM teams WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()?;
-            c.execute("DELETE FROM teams WHERE id = ?1", [id])?;
-            Ok(name)
+            let tx = c.transaction()?;
+            let Some(name) = tx.query_row("SELECT name FROM teams WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()? else { return Ok(Err(ApiError::not_found("team"))) };
+            tx.execute("DELETE FROM teams WHERE id = ?1", [id])?;
+            if !crate::access::admin::someone_manages_access(&tx)? {
+                return Ok(Err(ApiError::conflict(crate::access::admin::LOCKED_OUT)));
+            }
+            tx.commit()?;
+            Ok(Ok(name))
         })
-        .await?
-        .ok_or_else(|| ApiError::not_found("team"))?;
+        .await??;
     log(&app, &admin.0, "team.remove", name, None).await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -2,7 +2,7 @@
 // scripts and AI agents, shown once when made), how to connect an agent to the MCP server ("MCP" 1), and the CA to
 // trust for Freightdock's own certificate.
 
-import { h, ago, when, num } from '../dom.js';
+import { h, mount, ago, when, num } from '../dom.js';
 import { t, LANGUAGES, storedLanguage, pickLanguage, setLanguage } from '../i18n.js';
 import { get, post, put, del } from '../api.js';
 import { state } from '../state.js';
@@ -100,10 +100,14 @@ function newTokenDialog(after) {
   const roLabel = h('span', { id: 'token-ro-label' }, t('pages.account.read_only'));
   const roHelp = h('span', { id: 'token-ro-help', class: 'faint' }, t('pages.account.read_only_help'));
   const ro = toggle({ checked: false, labelledby: 'token-ro-label', describedby: 'token-ro-help', onChange: (v) => { readOnly = v; } });
+  // A role narrows it further: only that role's privileges, where you have them ("Access" 25).
+  const role = h('select', { class: 'fui-field__input', id: 'token-role' }, h('option', { value: '' }, t('pages.account.token_role_all')));
+  get('/api/privileges').then((p) => mount(role, h('option', { value: '' }, t('pages.account.token_role_all')), (p.roles || []).map((r) => h('option', { value: r.name }, r.name)))).catch(() => {});
   const go = button({ variant: 'primary', type: 'submit' }, t('pages.account.make_token'));
   const form = h('form', { class: 'stack', novalidate: true }, name.el,
     h('div', { class: 'stack' }, h('span', { class: 'faint' }, t('pages.account.good_for')), lifetime),
     h('div', { class: 'row' }, ro, h('div', { class: 'stack' }, roLabel, roHelp)),
+    h('div', { class: 'fui-field' }, h('label', { htmlFor: 'token-role', class: 'fui-field__label' }, t('pages.account.token_role')), role, h('span', { class: 'faint' }, t('pages.account.token_role_help'))),
     h('div', { class: 'row row--end' }, go));
   const m = openModal({ title: t('pages.account.new_token_title'), body: form, initialFocus: name.input });
   form.addEventListener('submit', async (e) => {
@@ -111,7 +115,7 @@ function newTokenDialog(after) {
     name.setError('');
     go.disabled = true;
     try {
-      const made = await post('/api/tokens', { name: name.input.value, expires_days: days ? Number(days) : null, read_only: readOnly });
+      const made = await post('/api/tokens', { name: name.input.value, expires_days: days ? Number(days) : null, read_only: readOnly, role: role.value || null });
       m.close();
       after();
       showToken(made);
@@ -137,7 +141,7 @@ function tokensCard(signal) {
       rows: list, filter: false, label: t('pages.account.api_tokens'), empty: [t('pages.account.no_tokens'), t('pages.account.no_tokens_text')],
       columns: [
         { label: t('common.name'), cell: (tok) => h('div', { class: 'name-cell' }, h('span', { class: 'truncate' }, tok.name), h('span', { class: 'sub mono' }, `fdk_…${tok.hint}`)) },
-        { label: t('pages.account.may'), cell: (tok) => (tok.read_only ? status({ tone: 'info' }, t('pages.account.read_only')) : status({ tone: 'warning' }, t('pages.account.everything_you_may'))) },
+        { label: t('pages.account.may'), cell: (tok) => h('span', { class: 'row' }, tok.read_only ? status({ tone: 'info' }, t('pages.account.read_only')) : tok.role ? null : status({ tone: 'warning' }, t('pages.account.everything_you_may')), tok.role ? status({ tone: 'info' }, t('pages.account.token_role_is', { role: tok.role })) : null) },
         { label: t('pages.account.expires'), cell: (tok) => (tok.expires_at ? h('span', { class: 'nowrap', title: when(tok.expires_at) }, when(tok.expires_at)) : h('span', { class: 'faint' }, t('common.never'))), sort: (tok) => tok.expires_at || Infinity },
         { label: t('pages.account.last_used'), cell: (tok) => (tok.last_used_at ? h('span', { class: 'nowrap', title: tok.last_used_ip ? t('pages.account.used_from', { when: when(tok.last_used_at), ip: tok.last_used_ip }) : when(tok.last_used_at) }, ago(tok.last_used_at)) : h('span', { class: 'faint' }, t('common.never'))), sort: (tok) => tok.last_used_at || 0 },
         { label: '', nosort: true, cell: (tok) => h('div', { class: 'cell-actions' },

@@ -361,7 +361,8 @@
     "cluster_stacks": "Klyngestabler",
     "cluster_network": "Nettverk",
     "integrations": "Integrasjoner",
-    "upgrades": "Oppgraderinger"
+    "upgrades": "Oppgraderinger",
+    "permissions": "Tillatelser"
   },
   "routes": {
     "setup": "Sett opp",
@@ -414,19 +415,6 @@
     "code_help": "De seks sifrene fra autentiseringsappen din, eller en gjenopprettingskode.",
     "sso": "Et skall, en oppgradering av klyngen og en binærfil til den krever en innlogging fra de siste ti minuttene. Du logget inn via en leverandør: logg inn der igjen for å fortsette.",
     "sign_in_again": "Logg inn igjen"
-  },
-  "operators": {
-    "button": "Operatører",
-    "title": "Hvem som kan betjene {name}",
-    "who": "Person eller team",
-    "add": "La dem betjene den",
-    "choose": "Velg en person eller et team",
-    "none": "Bare administratorer.",
-    "team": "Team {name}",
-    "what": {
-      "stack": "I tillegg til administratorer kan disse starte, stoppe og starte denne stacken på nytt. Å endre, rulle ut og fjerne den er fortsatt en administrators.",
-      "node": "I tillegg til administratorer kan disse lese Docker-sidene til denne noden (containere, loggene deres, images, volumer, nettverk) og starte, stoppe og starte containerne på nytt. Skall, henting, opprydding og fjerning er fortsatt en administrators."
-    }
   },
   "pages": {
     "networks": {
@@ -637,7 +625,11 @@
       "connect_agent": "Koble til en AI-agent",
       "connect_agent_sub": "Freightdock er en MCP-server: en agent som Claude Code kan se klyngens noder, stakker og hendelser, rulle ut, starte og stoppe stakker og lese loggene til en container gjennom den, som deg.",
       "node_tool": "Claude Code, og alle Node-verktøy",
-      "copy_command": "Kopier kommandoen"
+      "copy_command": "Kopier kommandoen",
+      "token_role": "Begrens den til en rolle",
+      "token_role_all": "Nei: alt du kan",
+      "token_role_help": "Bare rollens privilegier, der du har dem. Et token gjør aldri mer enn du kan.",
+      "token_role_is": "bare {role}"
     },
     "settings": {
       "preset_placeholder": "Ingen: FinUI slik den leveres",
@@ -1894,5 +1886,55 @@
     "qr_code": {
       "label": "QR-kode"
     }
+  },
+  "perms": {
+    "button": "Tillatelser",
+    "title": "Tillatelser",
+    "sub": "Hvem som kan gjøre hva, som i Proxmox: en rolle (et sett privilegier) gitt til en person eller en gruppe på en sti, for alt under den. Et avslag tar privilegiet bort der, uansett hva annet som gir det.",
+    "permissions": "Tillatelser",
+    "permissions_sub": "Hver gir en rolle på en sti, eller avslår den der. / er alt; /stacks/105 er én stack, etter nummeret.",
+    "path": "Sti",
+    "who": "Person eller gruppe",
+    "role": "Rolle",
+    "add": "Legg til tillatelse",
+    "deny_label": "Avslå i stedet: ta rollens privilegier bort på stien, uansett hva annet som gir dem",
+    "choose_who": "Velg en person eller en gruppe",
+    "builtin_groups": "Innebygde grupper",
+    "groups": "Grupper",
+    "people": "Personer",
+    "builtin": {
+      "admins": "Administratorer (innebygd)",
+      "users": "Brukere, alle (innebygd)"
+    },
+    "group": "Gruppe {name}",
+    "builtin_mark": "(innebygd)",
+    "builtin_word": "innebygd",
+    "none": "Ingen tillatelse her.",
+    "denied": "avslått",
+    "allowed": "tillatt",
+    "remove_title": "Fjerne denne tillatelsen?",
+    "remove_body": "{role} på {path} for {who}.",
+    "dialog_title": "Tillatelser på {name}",
+    "dialog_text": "De på {path} selv, og de ovenfra, som gjelder her også. Et avslag vinner.",
+    "from_above": "Ovenfra",
+    "roles": "Roller",
+    "roles_sub": "En rolle er et sett privilegier. De innebygde forblir som de er; lag dine egne ved siden av.",
+    "role_add": "Ny rolle",
+    "role_edit": "Privilegiene til {name}",
+    "role_name": "Navn",
+    "role_remove_title": "Fjerne rollen {name}?",
+    "role_remove_body": "Bare en rolle ingen tillatelse eller API-token har, kan fjernes.",
+    "no_roles": "Ingen roller.",
+    "privileges": "Privilegier",
+    "all": "alle",
+    "root": "root",
+    "root_title": "Gir root på nodene, eller en vei til alle andre privilegier",
+    "root_note": "Et privilegium merket root gir root på nodene, eller en vei til alle andre privilegier: gi det som om du gjorde noen til administrator.",
+    "effective": "Hva en person ender opp med",
+    "effective_sub": "Egne tillatelser, gruppenes og de innebygde gruppenes, sti for sti.",
+    "choose_person": "Velg en person",
+    "person": "Person",
+    "nothing": "Ingenting.",
+    "deny_wins": "Et avslått privilegium er borte på stien og under den, uansett hva som tillater det."
   }
 }

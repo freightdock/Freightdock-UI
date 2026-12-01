@@ -13,7 +13,7 @@
 
 import { h, mount } from '../dom.js';
 import { get, post } from '../api.js';
-import { isAdmin } from '../state.js';
+import { canWithin } from '../state.js';
 import { navigate } from '../router.js';
 import { codeEditor } from '../editor.js';
 import { unfit } from '../storage-fit.js';
@@ -49,7 +49,7 @@ export function clusterDeployPage({ el, params, signal }) {
   el.append(head, body);
   const back = button({ size: 'sm', href: '/cluster/stacks' }, t('pages.cluster_deploy.back'));
   mount(head, pageHeader(existing ? t('pages.cluster_stacks.edit_title', { name: existing }) : t('pages.cluster_deploy.title'), t('pages.cluster_deploy.sub'), back));
-  if (!isAdmin()) { mount(body, emptyState(t('pages.cluster_deploy.admin_only'), '')); return; }
+  if (!canWithin('Stack.Deploy', '/stacks')) { mount(body, emptyState(t('pages.cluster_deploy.admin_only'), '')); return; }
   (async () => {
     let nodes, pool, storage, stack = null;
     try {

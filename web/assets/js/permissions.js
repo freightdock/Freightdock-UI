@@ -1,0 +1,212 @@
+// Permissions as Proxmox has them ("Access" 25, docs/permissions.md): roles (sets of privileges, built in or one's
+// own) given to a person, a group or a built-in group on a path, or denied there. The Permissions page holds them all;
+// a stack's or a node's page opens the same list for that path only. What a person may do is the server's to decide:
+// these pages only offer it.
+
+import { h, mount } from './dom.js';
+import { get, post, put, del } from './api.js';
+import { can, covers } from './state.js';
+import { loadInto, table } from './view.js';
+import { openModal } from '../finui/components/modal/modal.js';
+import { pageHeader } from '../finui/components/page-header/page-header.js';
+import { card } from '../finui/components/card/card.js';
+import { button } from '../finui/components/button/button.js';
+import { status } from '../finui/components/badge/badge.js';
+import { callout } from '../finui/components/callout/callout.js';
+import { toast } from '../finui/components/toast/toast.js';
+import { confirm } from './confirm.js';
+import { t } from './i18n.js';
+
+const manages = () => can('Access.Modify', '/access');
+
+/** Whom a permission is to, as words. */
+export function whom(p) {
+  if (p.builtin_group) return t(`perms.builtin.${p.builtin_group}`);
+  if (p.team) return t('perms.group', { name: p.team.name || '' });
+  return (p.user && p.user.name) || '';
+}
+
+/** A select of people, groups and the built-in groups, valued `user:1`, `team:2` or `builtin:users`. */
+function whoSelect(id, users, teams) {
+  return h('select', { class: 'fui-field__input', id },
+    h('option', { value: '' }, t('perms.choose_who')),
+    h('optgroup', { label: t('perms.builtin_groups') }, ['admins', 'users'].map((g) => h('option', { value: `builtin:${g}` }, t(`perms.builtin.${g}`)))),
+    h('optgroup', { label: t('perms.groups') }, teams.map((x) => h('option', { value: `team:${x.id}` }, x.name))),
+    h('optgroup', { label: t('perms.people') }, users.filter((u) => !u.disabled).map((u) => h('option', { value: `user:${u.id}` }, u.name))));
+}
+
+function roleSelect(id, roles) {
+  return h('select', { class: 'fui-field__input', id }, roles.map((r) => h('option', { value: r.name }, r.builtin ? `${r.name} ${t('perms.builtin_mark')}` : r.name)));
+}
+
+function field(id, label, input) {
+  return h('div', { class: 'fui-field grow' }, h('label', { htmlFor: id, class: 'fui-field__label' }, label), input);
+}
+
+/** The body for POST /api/permissions from a `who` value. */
+function subject(value) {
+  const [k, v] = value.split(':');
+  if (k === 'builtin') return { builtin_group: v };
+  if (k === 'team') return { team_id: Number(v) };
+  if (k === 'user') return { user_id: Number(v) };
+  return null;
+}
+
+/** The form that adds a permission: on `path` (fixed), or on a path typed. */
+function addForm({ path, users, teams, roles, done }) {
+  const pathIn = h('input', { class: 'fui-field__input mono', id: 'perm-path', value: path || '/', placeholder: '/stacks/105', autocomplete: 'off' });
+  const who = whoSelect('perm-who', users, teams);
+  const role = roleSelect('perm-role', roles);
+  const deny = h('input', { type: 'checkbox', id: 'perm-deny' });
+  const said = h('p', { class: 'sub', 'aria-live': 'polite' });
+  const add = button({ variant: 'primary', type: 'submit' }, t('perms.add'));
+  const form = h('form', { class: 'stack', novalidate: true },
+    h('div', { class: 'row row--bottom wrap' },
+      path ? null : field('perm-path', t('perms.path'), pathIn),
+      field('perm-who', t('perms.who'), who), field('perm-role', t('perms.role'), role)),
+    h('label', { class: 'row' }, deny, h('span', null, t('perms.deny_label'))),
+    h('div', { class: 'row' }, add), said);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const to = subject(who.value);
+    if (!to) { said.textContent = t('perms.choose_who'); return; }
+    add.disabled = true;
+    said.textContent = '';
+    try {
+      await post('/api/permissions', { path: path || pathIn.value.trim(), role: role.value, deny: deny.checked, ...to });
+      done();
+    } catch (x) { said.textContent = x.message; } finally { add.disabled = false; }
+  });
+  return form;
+}
+
+async function removePermission(p, done) {
+  if (!(await confirm({ title: t('perms.remove_title'), body: t('perms.remove_body', { role: p.role, path: p.path, who: whom(p) }) }))) return;
+  try { await del(`/api/permissions/${p.id}`); done(); } catch (e) { toast({ text: e.message, tone: 'critical' }); }
+}
+
+function permissionTable(rows, done, { showPath = true } = {}) {
+  return table({
+    rows, dense: true, label: t('perms.permissions'), empty: [t('perms.none'), ''],
+    columns: [
+      showPath ? { label: t('perms.path'), cell: (p) => h('span', { class: 'mono' }, p.path), sort: (p) => p.path } : null,
+      { label: t('perms.who'), cell: (p) => whom(p), sort: (p) => whom(p) },
+      { label: t('perms.role'), cell: (p) => h('span', { class: 'mono' }, p.role), sort: (p) => p.role },
+      { label: '', cell: (p) => p.deny ? status({ tone: 'critical' }, t('perms.denied')) : status({ tone: 'good' }, t('perms.allowed')), sort: (p) => (p.deny ? 0 : 1) },
+      manages() ? { label: '', nosort: true, cell: (p) => h('div', { class: 'row row--end' }, button({ size: 'sm', variant: 'danger', onClick: () => removePermission(p, done) }, t('common.remove'))) } : null,
+    ].filter(Boolean),
+  });
+}
+
+/** The permissions that hold on `path` (a stack's or a node's), shown as `label`: its own, and those from above. */
+export function permissionsDialog(path, label) {
+  const own = h('div'), above = h('div'), form = h('div');
+  const body = h('div', { class: 'stack' }, h('p', { class: 'sub' }, t('perms.dialog_text', { path })), own, above, form);
+  openModal({ title: t('perms.dialog_title', { name: label }), body });
+  async function load() {
+    try {
+      const [ps, pv, users, teams] = await Promise.all([get('/api/permissions'), get('/api/privileges'), manages() ? get('/api/users') : [], get('/api/teams')]);
+      const all = ps.permissions || [];
+      mount(own, permissionTable(all.filter((p) => p.path === path), load, { showPath: false }));
+      const inherited = all.filter((p) => p.path !== path && covers(p.path, path));
+      mount(above, inherited.length ? h('div', { class: 'stack' }, h('p', { class: 'fui-field__label' }, t('perms.from_above')), permissionTable(inherited, load)) : null);
+      mount(form, manages() ? addForm({ path, users: users.users || users || [], teams: teams.teams || teams || [], roles: pv.roles || [], done: load }) : null);
+    } catch (e) { mount(own, h('p', { class: 'sub' }, e.message)); }
+  }
+  load();
+}
+
+// ---------------------------------------------------------------- the page
+
+/** `/permissions`: the roles, every permission, and what one person ends up with. */
+export function permissionsPage({ el, signal }) {
+  const head = h('div'), body = h('div');
+  el.append(head, body);
+  mount(head, pageHeader(t('perms.title'), t('perms.sub')));
+  const reload = loadInto(body, {
+    signal,
+    load: async (s) => {
+      const [pv, ps, users, teams] = await Promise.all([get('/api/privileges', { signal: s }), get('/api/permissions', { signal: s }), get('/api/users', { signal: s }), get('/api/teams', { signal: s })]);
+      return { pv, ps, users: users.users || users || [], teams: teams.teams || teams || [] };
+    },
+    draw: ({ pv, ps, users, teams }) => h('div', { class: 'stack' },
+      card({ title: t('perms.permissions'), sub: t('perms.permissions_sub'), body: h('div', { class: 'stack' },
+        permissionTable(ps.permissions || [], reload),
+        manages() ? addForm({ users, teams, roles: pv.roles || [], done: reload }) : null) }),
+      card({ title: t('perms.roles'), sub: t('perms.roles_sub'),
+        actions: manages() ? button({ size: 'sm', onClick: () => roleDialog(null, pv.privileges || [], reload) }, t('perms.role_add')) : null,
+        body: roleTable(pv.roles || [], pv.privileges || [], reload) }),
+      card({ title: t('perms.effective'), sub: t('perms.effective_sub'), body: effective(users) })),
+  });
+}
+
+function roleTable(roles, privileges, reload) {
+  const root = new Set(privileges.filter((p) => p.root).map((p) => p.name));
+  return table({
+    rows: roles, dense: true, label: t('perms.roles'), empty: [t('perms.no_roles'), ''],
+    columns: [
+      { label: t('perms.role'), cell: (r) => h('span', { class: 'row' }, h('span', { class: 'mono' }, r.name), r.builtin ? status({ tone: 'info' }, t('perms.builtin_word')) : null), sort: (r) => r.name },
+      { label: t('perms.privileges'), cell: (r) => h('span', { class: 'sub' }, r.privs.length === privileges.length ? t('perms.all') : r.privs.join(', ')) },
+      { label: '', cell: (r) => (r.privs.some((p) => root.has(p)) ? status({ tone: 'warning', title: t('perms.root_title') }, t('perms.root')) : '') },
+      manages() ? { label: '', nosort: true, cell: (r) => (r.builtin ? '' : h('div', { class: 'row row--end nowrap' },
+        button({ size: 'sm', onClick: () => roleDialog(r, privileges, reload) }, t('common.edit')),
+        button({ size: 'sm', variant: 'danger', onClick: () => removeRole(r, reload) }, t('common.remove')))) } : null,
+    ].filter(Boolean),
+  });
+}
+
+/** Makes a role (`r` null) or changes one's privileges, ticked from every privilege there is, the root ones marked. */
+function roleDialog(r, privileges, reload) {
+  const name = h('input', { class: 'fui-field__input mono', id: 'role-name', value: r ? r.name : '', disabled: !!r, autocomplete: 'off' });
+  const had = new Set(r ? r.privs : []);
+  const boxes = privileges.map((p) => ({ p, box: h('input', { type: 'checkbox', checked: had.has(p.name) }) }));
+  const groups = [...new Set(privileges.map((p) => p.name.split('.')[0]))];
+  const said = h('p', { class: 'sub', 'aria-live': 'polite' });
+  const save = button({ variant: 'primary', type: 'submit' }, r ? t('common.save') : t('perms.role_add'));
+  const form = h('form', { class: 'stack', novalidate: true },
+    field('role-name', t('perms.role_name'), name),
+    callout({ tone: 'info', body: t('perms.root_note') }),
+    h('div', { class: 'fd-priv-grid' }, groups.map((g) => h('fieldset', { class: 'stack' }, h('legend', { class: 'fui-field__label' }, g),
+      boxes.filter((b) => b.p.name.split('.')[0] === g).map((b) => h('label', { class: 'row' }, b.box, h('span', { class: 'mono' }, b.p.name), b.p.root ? status({ tone: 'warning' }, t('perms.root')) : null))))),
+    h('div', { class: 'row' }, save), said);
+  const m = openModal({ title: r ? t('perms.role_edit', { name: r.name }) : t('perms.role_add'), body: form, initialFocus: r ? undefined : name });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const privs = boxes.filter((b) => b.box.checked).map((b) => b.p.name);
+    save.disabled = true;
+    said.textContent = '';
+    try {
+      if (r) await put(`/api/roles/${encodeURIComponent(r.name)}`, { privs });
+      else await post('/api/roles', { name: name.value.trim(), privs });
+      m.close();
+      reload();
+    } catch (x) { said.textContent = x.message; } finally { save.disabled = false; }
+  });
+}
+
+async function removeRole(r, reload) {
+  if (!(await confirm({ title: t('perms.role_remove_title', { name: r.name }), body: t('perms.role_remove_body') }))) return;
+  try { await del(`/api/roles/${encodeURIComponent(r.name)}`); reload(); } catch (e) { toast({ text: e.message, tone: 'critical' }); }
+}
+
+/** Pick a person: what they end up with, path by path, allowed and denied. */
+function effective(users) {
+  const who = h('select', { class: 'fui-field__input', id: 'eff-who' }, h('option', { value: '' }, t('perms.choose_person')), users.map((u) => h('option', { value: u.id }, u.name)));
+  const out = h('div');
+  who.addEventListener('change', async () => {
+    if (!who.value) { mount(out, null); return; }
+    try {
+      const p = await get(`/api/users/${encodeURIComponent(who.value)}/permissions`);
+      const rows = [...(p.allow || []).map((x) => ({ ...x, deny: false })), ...(p.deny || []).map((x) => ({ ...x, deny: true }))];
+      mount(out, table({
+        rows, dense: true, label: t('perms.effective'), empty: [t('perms.nothing'), ''],
+        columns: [
+          { label: t('perms.path'), cell: (x) => h('span', { class: 'mono' }, x.path), sort: (x) => x.path },
+          { label: '', cell: (x) => (x.deny ? status({ tone: 'critical' }, t('perms.denied')) : status({ tone: 'good' }, t('perms.allowed'))) },
+          { label: t('perms.privileges'), cell: (x) => h('span', { class: 'sub' }, x.privs.join(', ')) },
+        ],
+      }));
+    } catch (e) { mount(out, h('p', { class: 'sub' }, e.message)); }
+  });
+  return h('div', { class: 'stack' }, h('p', { class: 'sub' }, t('perms.deny_wins')), field('eff-who', t('perms.person'), who), out);
+}

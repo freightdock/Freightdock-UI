@@ -494,11 +494,12 @@ pointer to what replaced it.
    password is how an account is taken back, and it must take everything made under the old one. The activity log says
    how many went. Disabling still only stops tokens while the account is disabled ("Sign-in" 10): it is undone on
    purpose, and the person's tokens come back with it.
-23. The cluster UI has two roles (G8.3, owner's decision, 2026-11-12): an Administrator changes the cluster and
+23. **Superseded** by 25. The cluster UI has two roles (G8.3, owner's decision, 2026-11-12): an Administrator changes the cluster and
     Freightdock's own settings, users and teams; anybody else signed in reads the cluster. Every route's rule is one of
     Public, Session and Admin (`access::routes::RULES`; and since 24 Stack and Node). Finer roles (per stack, per node) come back with what needs
     them, and are not guessed at before: a role table for features that are not there would be rules that hold nothing.
-24. Operators (2026-11-15, refines 23): an administrator lets a person, or a team, operate one stack or one node
+24. **Superseded** by 25 (a grant is now the `StackOperator` or `NodeOperator` role on the stack's or node's path).
+    Operators (2026-11-15, refines 23): an administrator lets a person, or a team, operate one stack or one node
     (**Operators** on the stack's card and the node's page; `cluster_grants`, `/api/cluster/grants`). Operating a stack
     is starting, stopping and restarting it; operating a node is reading its Docker pages (containers, their logs,
     images, volumes, networks) and starting, stopping and restarting its containers (the worker still refuses the
@@ -509,6 +510,37 @@ pointer to what replaced it.
     A grant goes with its stack or node when Freightdock removes it, so a stack made later under the same name starts
     with none; an administrator needs none and cannot be given one. `/api/me` lists a person's grants, for the pages to
     show the buttons. Giving and taking away are in the activity log (`cluster.grant.add`, `cluster.grant.remove`).
+25. Permissions as Proxmox has them (2026-12-01, owner's wish: "it should be fully modular", "the same way proxmox
+    handles permissions"): privileges (`access::perm::PRIVS`, each marked when it gives root on the nodes or a way
+    to every other privilege), roles (sets of privileges: five built in and unchangeable, `Administrator`,
+    `Viewer`, `Auditor`, `StackOperator`, `NodeOperator`, and the administrators' own in `roles`), and permissions
+    (`permissions`: a role to a user, a group or a built-in group, on a path and everything under it). Paths and
+    privileges are listed in docs/permissions.md. Every route's rule is Public, Session or a privilege on a path
+    (`access::routes::RULES`: on a fixed path, within a path for a list whose rows the handler holds to it again,
+    or on the stack, workload, node or storage named in the path); the `Admin` extractor no longer decides
+    anything. A stack's path is its number (`/stacks/105`, given by the managers from 100 and never again), so a
+    permission never reaches a stack made later under the same name; a stack or node removed takes its
+    permissions with it. Reasons and rules:
+    - **A deny wins** wherever it is (owner's choice, unlike Proxmox, where the nearer path wins): "an
+      administrator who may not touch the network" is Administrators plus a deny, without a role of everything else.
+    - **Root is its own privilege** (owner's wish): a shell, a node command, an upgrade, a join token, a backup,
+      Ceph's setup, access and sign-in providers each have theirs. Deploying is not root, because the managers
+      refuse `privileged`, devices, capabilities and the host's network; a file that mounts a path of the node
+      needs `Stack.HostMount` too, and the managers' stack check says which paths it mounts.
+    - **Two built-in groups**: Administrators (`users.role = 'admin'`) have `Administrator` on `/`, a permission
+      that cannot go; Users (everybody) have `Viewer` on `/`, which can, so a user sees only what is given. Other
+      groups are the teams, by hand or from a provider's groups at every sign-in ("SSO" 11): local groups and
+      Authentik's both.
+    - **Nobody is locked out**: a permission, role, user or group change that leaves no enabled person with
+      `Access.Modify` on `/access` is refused (409), checked in the change's own transaction.
+    - **A token is its owner's, or less**: an API or MCP token has its owner's permissions as they are at each use,
+      read-only leaves only `.Audit` privileges, and a role narrows it to that role's privileges where the owner
+      has them; never more.
+    - The grants of 24 move over: a node's in the migration, a stack's (kept by name) once the managers have given
+      it a number (`grants::move_stack_grants`, at start and each minute until none is left).
+    - The managers' admin API keeps one token with full access: it is the cluster's control channel, and its holder
+      is root on a manager's host already. People and scripts go through Freightdock's API.
+    - Every change is on record: `access.role.create`, `.update`, `.remove`, `access.permission.add`, `.remove`.
 
 
 ## HTTPS

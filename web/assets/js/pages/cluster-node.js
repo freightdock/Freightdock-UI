@@ -5,8 +5,8 @@
 
 import { h, mount, bytes, shortId } from '../dom.js';
 import { get, put } from '../api.js';
-import { isAdmin, may } from '../state.js';
-import { grantsDialog } from '../grants.js';
+import { can, nodePath } from '../state.js';
+import { permissionsDialog } from '../permissions.js';
 import { loadInto, table } from '../view.js';
 import { pageHeader } from '../../finui/components/page-header/page-header.js';
 import { card } from '../../finui/components/card/card.js';
@@ -45,10 +45,10 @@ export function clusterNodePage({ el, params, signal }) {
       mount(head, pageHeader(nodeName(n), n.name ? t('pages.cluster_node.sub_named', { hostname: n.hostname || '' }) : t('pages.cluster_node.sub'),
         h('div', { class: 'row' },
           button({ size: 'sm', href: '/cluster' }, t('pages.cluster_node.back')),
-          may('node', n.id) && (n.report || {}).docker ? button({ size: 'sm', href: `/cluster/nodes/${encodeURIComponent(n.id)}/docker` }, t('pages.cluster_node.docker')) : null,
-          isAdmin() && (n.report || {}).shells && n.report.host_shell ? button({ size: 'sm', href: `/cluster/nodes/${encodeURIComponent(n.id)}/shell` }, t('pages.cluster_node.shell')) : null,
-          isAdmin() ? button({ size: 'sm', onClick: () => grantsDialog('node', n.id, nodeName(n)) }, t('operators.button')) : null,
-          isAdmin() ? button({ size: 'sm', onClick: () => rename(n, reload) }, t('pages.cluster_node.rename')) : null)));
+          can('Node.Docker.Audit', nodePath(n.id)) && (n.report || {}).docker ? button({ size: 'sm', href: `/cluster/nodes/${encodeURIComponent(n.id)}/docker` }, t('pages.cluster_node.docker')) : null,
+          can('Node.Shell', nodePath(n.id)) && (n.report || {}).shells && n.report.host_shell ? button({ size: 'sm', href: `/cluster/nodes/${encodeURIComponent(n.id)}/shell` }, t('pages.cluster_node.shell')) : null,
+          can('Access.Audit', '/access') ? button({ size: 'sm', onClick: () => permissionsDialog(nodePath(n.id), nodeName(n)) }, t('perms.button')) : null,
+          can('Node.Modify', nodePath(n.id)) ? button({ size: 'sm', onClick: () => rename(n, reload) }, t('pages.cluster_node.rename')) : null)));
       const placed = [];
       for (const s of st || []) for (const w of s.workloads || []) if (w.node_id === n.id) placed.push({ ...w, stack: s.name, image: ((s.services || {})[w.service] || {}).image });
       return h('div', { class: 'stack' },
@@ -107,7 +107,7 @@ function workloadTable(rows) {
 }
 
 function containerTable(rows, n) {
-  const shells = isAdmin() && (n.report || {}).shells;
+  const shells = can('Node.Shell', nodePath(n.id)) && (n.report || {}).shells;
   return table({
     rows, filter: false, dense: true, empty: [t('pages.cluster_node.no_containers'), ''],
     columns: [

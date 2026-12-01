@@ -471,6 +471,38 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX idx_cluster_grants ON cluster_grants(kind, target, coalesce(user_id, 0), coalesce(team_id, 0));
     CREATE INDEX idx_cluster_grants_user ON cluster_grants(user_id);
     "#,
+    // 26: permissions as Proxmox has them ("Access" 25): roles of one's own, and permissions that give a role (built
+    // in or one's own, by name) to a user, a group or a built-in group on a path, or deny it there. The two built-in
+    // groups start with what they had: Administrators everything, Users a look at the cluster. A node's operators
+    // move over now; a stack's, by name, once its number is known (`access::grants_moved`). A token may be narrowed
+    // to a role.
+    r#"
+    CREATE TABLE roles (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        privs      TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE permissions (
+        id            INTEGER PRIMARY KEY,
+        path          TEXT NOT NULL,
+        role          TEXT NOT NULL COLLATE NOCASE,
+        user_id       INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        team_id       INTEGER REFERENCES teams(id) ON DELETE CASCADE,
+        builtin_group TEXT CHECK (builtin_group IN ('admins', 'users')),
+        deny          INTEGER NOT NULL DEFAULT 0,
+        created_at    INTEGER NOT NULL,
+        CHECK ((user_id IS NOT NULL) + (team_id IS NOT NULL) + (builtin_group IS NOT NULL) = 1)
+    );
+    CREATE UNIQUE INDEX idx_permissions_one ON permissions(path, role, coalesce(user_id, 0), coalesce(team_id, 0), coalesce(builtin_group, ''), deny);
+    CREATE INDEX idx_permissions_user ON permissions(user_id);
+    CREATE INDEX idx_permissions_team ON permissions(team_id);
+    INSERT INTO permissions (path, role, builtin_group, created_at) VALUES ('/', 'Administrator', 'admins', 0), ('/', 'Viewer', 'users', 0);
+    INSERT INTO permissions (path, role, user_id, team_id, created_at)
+        SELECT '/nodes/' || target, 'NodeOperator', user_id, team_id, created_at FROM cluster_grants WHERE kind = 'node';
+    DELETE FROM cluster_grants WHERE kind = 'node';
+    ALTER TABLE api_tokens ADD COLUMN role TEXT;
+    "#,
 ];
 
 impl Db {

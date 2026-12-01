@@ -290,6 +290,11 @@ async fn import(State(app): State<App>, admin: Admin, Json(b): Json<ImportBody>)
         };
         let vars = stacks.iter().find(|s| s.id == id).map(|s| s.env.clone()).unwrap_or_default();
         let (body, left) = deploy_body(row, file, &vars, b.start);
+        // Each stack is held to what a deploy is: Stack.Deploy, and Stack.HostMount for a file that mounts the node's paths.
+        if let Err(e) = crate::cluster::may_deploy(&app, a, &target, body.clone()).await {
+            out.push(json!({ "id": id, "name": row.name, "ok": false, "error": e.message }));
+            continue;
+        }
         match crate::cluster::cluster(&app)?.call(reqwest::Method::POST, "/v1/stacks", Some(body)).await {
             Ok((_, v)) => {
                 let detail = format!("Portainer stack {id} on {}; {}", row.env, if b.start { "started" } else { "made stopped" });

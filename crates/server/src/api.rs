@@ -55,6 +55,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::tokens::router())
         .merge(crate::tls::router())
         .merge(crate::users::router())
+        .merge(crate::access::admin::router())
         .merge(crate::cluster::router())
         .merge(crate::mcp::router())
         .merge(crate::portainer::router())
@@ -91,6 +92,25 @@ pub fn same_origin(headers: &HeaderMap) -> bool {
 pub struct Authed {
     pub session: Session,
     pub ip: Option<String>,
+    /// What they may do, as it is now, with what their token leaves of it ("Access" 25).
+    pub perms: std::sync::Arc<crate::access::perm::Perms>,
+}
+
+impl Authed {
+    /// Whether they have privilege `p` on `path` (docs/permissions.md).
+    pub fn can(&self, p: &str, path: &str) -> bool {
+        self.perms.has(p, path)
+    }
+
+    /// The same, as an answer: refused with 403 when not.
+    pub fn need(&self, p: &str, path: &str) -> Result<(), ApiError> {
+        if self.can(p, path) { Ok(()) } else { Err(ApiError::new(StatusCode::FORBIDDEN, format!("You need {p} on {path} for that."))) }
+    }
+}
+
+async fn perms_of(app: &App, user: &crate::auth::User) -> Result<std::sync::Arc<crate::access::perm::Perms>, ApiError> {
+    let u = user.clone();
+    Ok(std::sync::Arc::new(app.db.call(move |c| Ok(crate::access::perm::load(c, &u)?)).await?))
 }
 
 impl<S> FromRequestParts<S> for Authed
@@ -114,7 +134,8 @@ where
             if !safe(&parts.method) && user.token.as_ref().is_some_and(|t| t.read_only) {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This API token may only read."));
             }
-            return Ok(Authed { session: Session { user, csrf: String::new(), token_hash: String::new(), confirmed_at: 0 }, ip: peer(parts) });
+            let perms = perms_of(&app, &user).await?;
+            return Ok(Authed { session: Session { user, csrf: String::new(), token_hash: String::new(), confirmed_at: 0 }, ip: peer(parts), perms });
         }
         let token = cookie_of(&parts.headers, COOKIE).ok_or_else(ApiError::unauthorized)?;
         let session = auth::lookup(&app.db, &token).await?.ok_or_else(ApiError::unauthorized)?;
@@ -129,11 +150,12 @@ where
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "This page is out of date. Reload it and try again."));
             }
         }
-        Ok(Authed { session, ip: peer(parts) })
+        let perms = perms_of(&app, &session.user).await?;
+        Ok(Authed { session, ip: peer(parts), perms })
     }
 }
 
-/// A signed-in administrator.
+/// A signed-in person the guard let through to a route that changes or reads what only some may ("Access" 25).
 pub struct Admin(#[allow(dead_code)] pub Authed);
 
 impl<S> FromRequestParts<S> for Admin
@@ -144,10 +166,9 @@ where
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        // Which privilege a route needs, and on what, is the guard's (`access::routes`): this is a signed-in person
+        // the guard let through.
         let a = Authed::from_request_parts(parts, state).await?;
-        if !a.session.user.is_admin() {
-            return Err(ApiError::forbidden());
-        }
         // A console or an attach opens with a GET, but is a change: a read-only token may not open one.
         if parts.headers.contains_key(header::UPGRADE) && a.session.user.token.as_ref().is_some_and(|t| t.read_only) {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "This API token may only read."));
@@ -316,10 +337,8 @@ async fn me(State(app): State<App>, a: Authed) -> Json<serde_json::Value> {
     user["signin"] = signin;
     // Until when what wants a recent sign-in goes through without the password again ("Sign-in" 18).
     let until = (!a.session.token_hash.is_empty()).then_some(a.session.confirmed_at + auth::CONFIRM_S);
-    // What else they may operate in the cluster, for the pages to offer it ("Access" 24).
-    if !a.session.user.is_admin() {
-        user["grants"] = crate::grants::mine(&app, a.session.user.id).await.unwrap_or(json!([]));
-    }
+    // What they may do, for the pages to offer only that ("Access" 25).
+    user["permissions"] = crate::access::admin::perms_json(&a.perms);
     Json(json!({ "user": user, "csrf": a.session.csrf, "confirmed_until": until }))
 }
 

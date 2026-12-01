@@ -66,9 +66,10 @@ ARCHITECTURE.md has it in full; the parts that take several files to see:
   `cluster`; `main.rs` adds `/api/health` and falls back to `web::serve` (the embedded SPA, FinUI's CSS joined into
   `/assets/finui.css`, with the FinUI preset an administrator picked right after `tokens.css`, `appearance.rs`).
   Shared state is `App` (`Arc<AppState>`: db, limiter, sealer, oidc, the cluster).
-- **One guard.** `access::routes::guard` holds every route to its line in `RULES` (Public, Session, Admin, or Stack / Node for operators) and
-  refuses a route without one; `Authed` needs a session (and for a change the CSRF token and same `Origin`), `Admin`
-  an administrator, `Peer` gives IP, user agent and origin. Every change calls `audit::record`. Errors are `ApiError`
+- **One guard.** `access::routes::guard` holds every route to its line in `RULES` (Public, Session, or a privilege on a
+  path, "Access" 25 and docs/permissions.md) and refuses a route without one; `Authed` needs a session (and for a
+  change the CSRF token and same `Origin`) and carries the person's permissions (`can`, `need`), `Admin` is a person the
+  guard let through, `Peer` gives IP, user agent and origin. Every change calls `audit::record`. Errors are `ApiError`
   (an `anyhow` error becomes a generic 500).
 - **The cluster.** Every `/api/cluster/...` route is one call to a manager's admin API (`cluster.rs`): several
   addresses, the next tried only when a connection could not be made, so a change is never sent twice; over HTTPS the
@@ -97,7 +98,7 @@ Each with its reason in DECISIONS.md.
 
 - Migrations are immutable once released: append, never edit or reorder ("Database" 2).
 - Every API route but status, setup, sign-in, health and the TLS CA needs a session, and every route has a rule in
-  `access/routes.rs` ("Access" 5, 23); every change needs the CSRF token and a same-origin `Origin` ("Sign-in" 3, 4).
+  `access/routes.rs` ("Access" 5, 25); every change needs the CSRF token and a same-origin `Origin` ("Sign-in" 3, 4).
   Every change made through the API is written to the activity log ("Activity" 1).
 - Data reaches the DOM only as text: FinUI's `h()`, never `innerHTML` ("UI" 2).
 - Every colour is a FinUI token; `app.css` names none ("UI" 3).

@@ -25,7 +25,9 @@ crates/server/             the `freightdock` binary
                            the access guard on every route
   src/access/routes.rs     RULES (every route: Public, Session, Admin, or Stack / Node: an administrator or a grant), the
                            guard; the test that every route has a rule
-  src/grants.rs            operators of a stack or a node: may(), /api/cluster/grants ("Access" 24)
+  src/grants.rs            the grants of "Access" 24 moved to permissions; forget() a removed stack's or node's
+  src/access/perm.rs       privileges, built-in roles, Perms (has, has_within), load() ("Access" 25)
+  src/access/admin.rs      /api/privileges, /api/roles, /api/permissions, /api/me/permissions; the lockout check
   src/access/api_tests.rs  tests: World, an Administrator and four plain users signed in, against the guard
   src/users.rs             /api/users, /api/teams, /api/me/password
   src/authlog.rs           the auth log, /api/auth-log; CSV (csv_file, field) for it and the activity log
@@ -115,16 +117,20 @@ and the managers replicate them as they replicate the rest (empty). The ones in 
 | `sessions` | SHA-256 of the token, user, CSRF token, created/expires/last seen, ip, user agent, when last confirmed ("Sign-in" 18) |
 | `audit` | at, who, action, target, detail, ip, `via` (`token <name>` for a change made with an API token) |
 | `auth_log` | every sign-in, failure and sign-out: at, event, method, ok, user, name tried, ip, user agent |
-| `api_tokens` | user, name (unique per user, case-blind), SHA-256 of the token, `hint` (its last four), read_only, created/expires/last used, last used ip |
+| `api_tokens` | user, name (unique per user, case-blind), SHA-256 of the token, `hint` (its last four), read_only, `role` (narrowed to it, "Access" 25), created/expires/last used, last used ip |
 | `teams`, `team_members` | a team's name (unique, case-blind); who is in which (both sides cascade), and `synced_by`: the provider whose groups put them there (NULL: by hand, and a sign-in never takes them out) |
-| `cluster_grants` | who besides an administrator may operate a stack or node: kind (stack, node), target, a user or a team ("Access" 24) |
+| `cluster_grants` | the grants of "Access" 24 still waiting for their stack's number; moved to `permissions`, then gone |
+| `roles` | the administrators' own roles: name (not a built-in one's), privileges space separated ("Access" 25) |
+| `permissions` | a role (by name) on a path, to a user, a team or a built-in group (`admins`, `users`), or denied there ("Access" 25) |
 | `node_names`, `manager_names`, `cluster_names` | the names nodes (by node id), managers (by raft id) and the cluster (by its id) are shown by in Freightdock only ("Cluster" 12, 14, 18) |
 | `_replog` | in a cluster: each change since the last push, written by the `_rep_*` triggers ("Cluster" 9); never replicated itself |
 
 ## API
 
 "Session" is the cookie or an API token (`Authorization: Bearer fdk_...`, no CSRF token or `Origin` needed); a
-read-only token only reads.
+read-only token only reads. "Who" below says who it was before "Access" 25: "admin" now means the privilege on the
+path that `access::routes::RULES` names for that route (docs/permissions.md lists them all), and "session" a route
+anybody signed in reaches, whose rows may be held to a privilege each.
 
 | Route | Who | What |
 |---|---|---|
@@ -189,7 +195,11 @@ read-only token only reads.
 | `POST /api/login/totp/enrol` | anyone, with a ticket | `{ticket}` answers `{secret, uri}` when two-factor is required and the account has none |
 | `POST /api/logout` | session | ends this session; `{redirect}` to the provider's end-session for SSO users |
 | `GET /api/me` | session | the user (with `avatar`, the picture's address or null; `signin` `{kind: local/oidc/github/ldap, provider}`; and `sso`, signed in through a provider), the CSRF token, and `confirmed_until` (when the session stops being recent, "Sign-in" 18; null for an API token); for anybody but an administrator `user.grants`, `[{kind, target}]` they may operate ("Access" 24) |
-| `GET /api/cluster/grants?kind=&target=`, `POST /api/cluster/grants`, `DELETE /api/cluster/grants/{id}` | admin | the operators of stacks and nodes: `{kind, target, user_id | team_id}`, not an administrator, not Freightdock's own stack; on record ("Access" 24) |
+| `GET /api/privileges` | session | every privilege (`root` marked) and role, for the pages ("Access" 25) |
+| `GET /api/me/permissions` | session | `{allow, deny, read_only, only}`: what the one asking may do |
+| `GET /api/roles`, `POST /api/roles`, `PUT /api/roles/{name}`, `DELETE /api/roles/{name}` | Access.Audit / Access.Modify on /access | roles: `{name, privs}`; a built-in one never changes, one in use is not removed |
+| `GET /api/permissions`, `POST /api/permissions`, `DELETE /api/permissions/{id}` | Access.Audit / Access.Modify on /access | `{path, role, user_id | team_id | builtin_group, deny}`; refused (409) if it leaves nobody with Access.Modify on /access |
+| `GET /api/users/{id}/permissions` | Access.Audit on /access | what that person ends up with |
 | `POST /api/me/confirm` | session | `{password, code}`: the password (and code, with two-factor on) again makes the session recent (204); a wrong one 400 with `field`, the code wanted 400 `code: "totp"`, through a provider 409 `code: "sso"`; held to the sign-in limit, in the auth log |
 | `GET /api/users/{id}/avatar` | session | one's own picture (an administrator: anybody's), fetched from the provider's address and kept a day; PNG/JPEG/GIF/WebP only |
 | `GET /api/tokens` | session | your API tokens (never the tokens): name, hint, read_only, created/expires/last used |

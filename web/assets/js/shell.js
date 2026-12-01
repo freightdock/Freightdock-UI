@@ -3,7 +3,10 @@
 // `content`. The menus are made again, in place, when the cluster's managers start or stop answering.
 
 import { h, mount, brand, brandMark } from './dom.js';
-import { state, isAdmin, themeChoice, setTheme, hasUnseenVersion, onVersionSeen } from './state.js';
+import { state, can, themeChoice, setTheme, hasUnseenVersion, onVersionSeen } from './state.js';
+
+/** What the Integrations page holds: it is offered to whoever may see one of them. */
+const INTEGRATIONS = [['Storage.Audit', '/storage'], ['Registry.Audit', '/integrations/registries'], ['Notify.Audit', '/integrations/notifications'], ['Portainer.Import', '/integrations/portainer'], ['Sys.Backup', '/cluster'], ['Sys.Modify', '/cluster']];
 import { onRouteChange } from './router.js';
 import { clusterConnected, refreshCluster, onClusterChange } from './cluster.js';
 import { desktopNav, STYLES as DESKTOP } from '../finui/components/desktop-nav/desktop-nav.js';
@@ -23,12 +26,13 @@ function pages() {
     clusterConnected() ? { href: '/cluster/stacks', label: t('nav.cluster_stacks'), icon: 'grid', group: cluster, primary: true } : null,
     clusterConnected() ? { href: '/storage', label: t('pages.storage.title'), icon: 'database', group: cluster, primary: true } : null,
     clusterConnected() ? { href: '/cluster/network', label: t('nav.cluster_network'), icon: 'lan', group: cluster, primary: true } : null,
-    clusterConnected() && isAdmin() ? { href: '/integrations', label: t('nav.integrations'), icon: 'plug', group: cluster, primary: true } : null,
-    clusterConnected() && isAdmin() ? { href: '/cluster/upgrades', label: t('nav.upgrades'), icon: 'upload', group: cluster } : null,
-    isAdmin() ? { href: '/users', label: t('nav.users'), icon: 'users', group: t('nav.freightdock') } : null,
-    isAdmin() ? { href: '/activity', label: t('nav.activity'), icon: 'log', group: t('nav.freightdock') } : null,
-    isAdmin() ? { href: '/auth-log', label: t('nav.auth_log'), icon: 'login', group: t('nav.freightdock') } : null,
-    isAdmin() ? { href: '/settings', label: t('nav.settings'), icon: 'settings', group: t('nav.freightdock') } : null,
+    clusterConnected() && INTEGRATIONS.some(([p, at]) => can(p, at)) ? { href: '/integrations', label: t('nav.integrations'), icon: 'plug', group: cluster, primary: true } : null,
+    clusterConnected() && can('Sys.Upgrade', '/cluster') ? { href: '/cluster/upgrades', label: t('nav.upgrades'), icon: 'upload', group: cluster } : null,
+    can('Access.Audit', '/access') ? { href: '/users', label: t('nav.users'), icon: 'users', group: t('nav.freightdock') } : null,
+    can('Logs.Audit', '/logs') ? { href: '/activity', label: t('nav.activity'), icon: 'log', group: t('nav.freightdock') } : null,
+    can('Logs.Audit', '/logs') ? { href: '/auth-log', label: t('nav.auth_log'), icon: 'login', group: t('nav.freightdock') } : null,
+    can('Access.Audit', '/access') ? { href: '/permissions', label: t('nav.permissions'), icon: 'shield', group: t('nav.freightdock') } : null,
+    can('Settings.Audit', '/settings') ? { href: '/settings', label: t('nav.settings'), icon: 'settings', group: t('nav.freightdock') } : null,
     { href: '/changelog', label: t('nav.patch_notes'), icon: 'tag', group: t('nav.freightdock'), dot: hasUnseenVersion },
     { href: '/account', label: t('nav.account'), icon: 'user', group: t('nav.freightdock') },
   ].filter(Boolean).map((p) => ({ ...p, key: p.key || p.href }));

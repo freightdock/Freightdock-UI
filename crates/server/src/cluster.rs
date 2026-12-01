@@ -223,8 +223,6 @@ pub fn router() -> Router<App> {
         .route("/api/cluster/nodes/{id}/drain", get(drain_status).post(drain).delete(undrain))
         .route("/api/cluster/workloads/{id}/move", post(move_workload))
         .route("/api/cluster/nodes/{id}/docker", get(docker_read).post(docker_change))
-        .route("/api/cluster/grants", get(crate::grants::list).post(crate::grants::add))
-        .route("/api/cluster/grants/{id}", axum::routing::delete(crate::grants::remove))
         .route("/api/cluster/nodes/{id}/shell", get(shell))
         .route("/api/cluster/commands/{id}", get(command_status))
         .route("/api/cluster/events", get(events))
@@ -289,8 +287,12 @@ async fn overview(State(app): State<App>, _a: Authed) -> ApiResult<Json<Value>> 
     Ok(Json(json!({ "connected": true, "cluster": v, "name": name })))
 }
 
-async fn nodes(State(app): State<App>, _a: Authed) -> ApiResult<Json<Value>> {
+/// The nodes the one asking may see (Node.Audit on each).
+async fn nodes(State(app): State<App>, a: Authed) -> ApiResult<Json<Value>> {
     let mut v = cluster(&app)?.call(reqwest::Method::GET, "/v1/nodes", None).await?.1;
+    if let Some(list) = v.as_array_mut() {
+        list.retain(|n| a.can("Node.Audit", &format!("/nodes/{}", n["id"].as_str().unwrap_or_default())));
+    }
     let names = node_names(&app).await?;
     for n in v.as_array_mut().into_iter().flatten() {
         if let Some(name) = n["id"].as_str().and_then(|id| names.get(id)) {
@@ -359,6 +361,24 @@ async fn rename_manager(State(app): State<App>, a: Authed, Path(id): Path<String
         return Err(ApiError::not_found("manager"));
     }
     give_name(&app, a, "manager_names", "raft_id", "cluster.manager.rename", id, b.name).await
+}
+
+/// The number of the stack named `name` ("Access" 25): from what the managers said within the last two seconds,
+/// else asked again. `None` for a stack there is not, or one without a number yet.
+pub async fn stack_id(app: &App, name: &str) -> Option<u32> {
+    let fresh = |at: Option<std::time::Instant>| at.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+    {
+        let g = app.stack_ids.lock().expect("stack ids lock");
+        if fresh(g.0) {
+            return g.1.get(name).copied().filter(|i| *i != 0);
+        }
+    }
+    let (_, v) = cluster(app).ok()?.call(reqwest::Method::GET, "/v1/stacks", None).await.ok()?;
+    let ids: std::collections::HashMap<String, u32> =
+        v.as_array().into_iter().flatten().filter_map(|s| Some((s["name"].as_str()?.to_string(), s["id"].as_u64().and_then(|i| u32::try_from(i).ok()).unwrap_or(0)))).collect();
+    let id = ids.get(name).copied().filter(|i| *i != 0);
+    *app.stack_ids.lock().expect("stack ids lock") = (Some(std::time::Instant::now()), ids);
+    id
 }
 
 /// Takes a manager out of the cluster for good, by its raft id ("Cluster" 45); the name given it here goes too.
@@ -495,13 +515,17 @@ async fn shell(State(app): State<App>, a: Authed, peer: crate::api::Peer, Path(i
     res.body(axum::body::Body::empty()).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// What Node.Docker.Operate allows on a node's Docker; the rest of its changes are Node.Docker.Modify.
+const NODE_OPERATE: [&str; 3] = ["container.start", "container.stop", "container.restart"];
+
 /// A change to the node's Docker (the worker refuses the cluster's own); on record with what and on what.
 async fn docker_change(State(app): State<App>, a: Authed, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     id_or_404(&id, "node")?;
     let action = b["action"].as_str().unwrap_or_default().to_string();
     // Granted the node, not an administrator: its containers started, stopped and restarted, nothing more ("Access" 24).
-    if !a.session.user.is_admin() && !crate::grants::NODE_CHANGES.contains(&action.as_str()) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "Only an administrator may do that on a node."));
+    // Starting, stopping and restarting a container is Node.Docker.Operate (the guard's); the rest is more.
+    if !NODE_OPERATE.contains(&action.as_str()) {
+        a.need("Node.Docker.Modify", &format!("/nodes/{id}"))?;
     }
     let on = b["target"].as_str().filter(|t| !t.is_empty()).or_else(|| b["params"]["image"].as_str()).unwrap_or_default().to_string();
     let body = json!({ "action": action, "target": b["target"].as_str().unwrap_or_default(), "params": b.get("params").cloned().unwrap_or(json!({})) });
@@ -608,8 +632,13 @@ async fn usage(State(app): State<App>, _a: Authed) -> ApiResult<Json<Value>> {
     Ok(Json(cluster(&app)?.call(reqwest::Method::GET, "/v1/usage", None).await?.1))
 }
 
-async fn storage(State(app): State<App>, _a: Authed) -> ApiResult<Json<Value>> {
-    Ok(Json(cluster(&app)?.call(reqwest::Method::GET, "/v1/storage", None).await?.1))
+/// The storages the one asking may see (Storage.Audit on each).
+async fn storage(State(app): State<App>, a: Authed) -> ApiResult<Json<Value>> {
+    let mut v = cluster(&app)?.call(reqwest::Method::GET, "/v1/storage", None).await?.1;
+    if let Some(list) = v.as_array_mut() {
+        list.retain(|s| a.can("Storage.Audit", &format!("/storage/{}", s["name"].as_str().unwrap_or_default())));
+    }
+    Ok(Json(v))
 }
 
 #[derive(Deserialize)]
@@ -982,7 +1011,7 @@ async fn command_status(State(app): State<App>, _a: Authed, Path(id): Path<Strin
 async fn remove_node(State(app): State<App>, a: Authed, Path(id): Path<String>) -> ApiResult<StatusCode> {
     id_or_404(&id, "node")?;
     cluster(&app)?.call(reqwest::Method::DELETE, &format!("/v1/nodes/{id}"), None).await?;
-    crate::grants::forget(&app, "node", &id).await;
+    crate::grants::forget(&app, format!("/nodes/{id}")).await;
     audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.node.remove", id)).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1018,19 +1047,37 @@ struct RecoveriesQuery {
 }
 
 /// Workloads the managers moved off fenced nodes, or left there and why ("Cluster" 7), newest first.
-async fn recoveries(State(app): State<App>, _a: Authed, Query(q): Query<RecoveriesQuery>) -> ApiResult<Json<Value>> {
+/// One stack's recoveries (Stack.Audit on it), or every one (Sys.Audit).
+async fn recoveries(State(app): State<App>, a: Authed, Query(q): Query<RecoveriesQuery>) -> ApiResult<Json<Value>> {
     let path = match q.stack {
         Some(name) => {
             stack_or_404(&name)?;
+            a.need("Stack.Audit", &crate::access::routes::stack_path(&app, &name).await)?;
             format!("/v1/recoveries?stack={name}")
         }
-        None => "/v1/recoveries".into(),
+        None => {
+            a.need("Sys.Audit", "/cluster")?;
+            "/v1/recoveries".into()
+        }
     };
     Ok(Json(cluster(&app)?.call(reqwest::Method::GET, &path, None).await?.1))
 }
 
-async fn stacks(State(app): State<App>, _a: Authed) -> ApiResult<Json<Value>> {
-    Ok(Json(cluster(&app)?.call(reqwest::Method::GET, "/v1/stacks", None).await?.1))
+/// The stacks the one asking may see (Stack.Audit on each).
+async fn stacks(State(app): State<App>, a: Authed) -> ApiResult<Json<Value>> {
+    let mut v = cluster(&app)?.call(reqwest::Method::GET, "/v1/stacks", None).await?.1;
+    if let Some(list) = v.as_array_mut() {
+        list.retain(|s| a.can("Stack.Audit", &stack_path_of(s)));
+    }
+    Ok(Json(v))
+}
+
+/// A stack's permission path, from the managers' answer about it.
+fn stack_path_of(s: &Value) -> String {
+    match s["id"].as_u64().filter(|i| *i != 0) {
+        Some(id) => format!("/stacks/{id}"),
+        None => "/stacks".into(),
+    }
 }
 
 async fn stack(State(app): State<App>, _a: Authed, Path(name): Path<String>) -> ApiResult<Json<Value>> {
@@ -1082,8 +1129,26 @@ async fn check_stack(State(app): State<App>, _a: Authed, Json(b): Json<DeployBod
 
 /// Makes or changes a stack from a Compose file, on the nodes chosen for it and with its exposures; the manager reads
 /// the file and places the workloads ("Cluster" 4, 19).
+/// Whether the one asking may deploy this file as stack `name`: refused with what they lack.
+pub async fn may_deploy(app: &App, a: &Authed, name: &str, body: Value) -> ApiResult<()> {
+    let path = crate::access::routes::stack_path(app, name).await;
+    a.need("Stack.Deploy", &path)?;
+    if a.can("Stack.HostMount", &path) {
+        return Ok(());
+    }
+    let (_, v) = cluster(app)?.call(reqwest::Method::POST, "/v1/stack-check", Some(body)).await?;
+    let mounts: Vec<&str> = v["host_mounts"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !mounts.is_empty() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, format!("The file mounts the node's {}: that needs Stack.HostMount on {path}.", mounts.join(", "))));
+    }
+    Ok(())
+}
+
+/// Makes or changes a stack: Stack.Deploy on it (on `/stacks` for a new one), and Stack.HostMount too for a file
+/// that mounts a path of the node, as the managers' check says ("Access" 25).
 async fn deploy_stack(State(app): State<App>, a: Authed, Json(b): Json<DeployBody>) -> ApiResult<(StatusCode, Json<Value>)> {
     let name = b.name.trim().to_string();
+    may_deploy(&app, &a, &name, b.to_manager()).await?;
     let (s, v) = cluster(&app)?.call(reqwest::Method::POST, "/v1/stacks", Some(b.to_manager())).await?;
     audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.stack.deploy", name)).await;
     Ok((s, Json(v)))
@@ -1091,8 +1156,11 @@ async fn deploy_stack(State(app): State<App>, a: Authed, Json(b): Json<DeployBod
 
 async fn remove_stack(State(app): State<App>, a: Authed, Path(name): Path<String>) -> ApiResult<StatusCode> {
     stack_or_404(&name)?;
+    let path = crate::access::routes::stack_path(&app, &name).await;
     cluster(&app)?.call(reqwest::Method::DELETE, &format!("/v1/stacks/{name}"), None).await?;
-    crate::grants::forget(&app, "stack", &name).await;
+    if path != "/stacks" {
+        crate::grants::forget(&app, path).await;
+    }
     audit::record(&app.db, Some(&a.session.user), a.ip, audit::entry("cluster.stack.remove", name)).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1173,9 +1241,12 @@ pub(crate) mod tests {
                     "POST /v1/workloads/web.nginx.1/move" => (StatusCode::OK, json!({ "workload": "web.nginx.1", "node": "6f1c7c2e-0000-4000-8000-000000000002", "hostname": "w2", "live": true, "got": got }).to_string()),
                     "POST /v1/workloads/web.db.1/move" => (StatusCode::CONFLICT, json!({ "error": "the workload is pinned to its node or keeps its data there: force the move to leave the data behind" }).to_string()),
                     "GET /v1/recoveries?stack=web" => (StatusCode::OK, json!([{ "workload_id": "web.nginx.1", "to": null, "reason": "pinned" }]).to_string()),
-                    "GET /v1/stacks" => (StatusCode::OK, json!([{ "name": "web", "workloads": [] }]).to_string()),
+                    "GET /v1/stacks" => (StatusCode::OK, json!([{ "id": 105, "name": "web", "workloads": [] }, { "id": 106, "name": "other", "workloads": [] }]).to_string()),
                     "POST /v1/stacks" => (StatusCode::CREATED, json!({ "stack": { "name": "web" }, "warnings": [], "got": got }).to_string()),
-                    "POST /v1/stack-check" => (StatusCode::OK, json!({ "services": { "web": { "ports": [{ "host_port": 8080, "container_port": 80 }] } }, "got": got }).to_string()),
+                    "POST /v1/stack-check" => {
+                        let mounts: Vec<&str> = if got["compose"].as_str().unwrap_or("").contains("/srv") { vec!["/srv"] } else { vec![] };
+                        (StatusCode::OK, json!({ "services": { "web": { "ports": [{ "host_port": 8080, "container_port": 80 }] } }, "host_mounts": mounts, "got": got }).to_string())
+                    }
                     "POST /v1/stacks/web/stop" => (StatusCode::CONFLICT, json!({ "error": "the cluster says no" }).to_string()),
                     "POST /v1/stacks/web/restart" => (StatusCode::OK, json!({ "restarting": 1, "busy": 0 }).to_string()),
                     "DELETE /v1/stacks/web" => (StatusCode::NO_CONTENT, String::new()),
@@ -1689,7 +1760,7 @@ pub(crate) mod tests {
         assert_eq!((s, b[0]["reason"].clone()), (StatusCode::OK, json!("pinned")));
         let (s, _, _) = call(&app, get("/api/cluster/recoveries?stack=web%26x=1", &cookie)).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
-        assert_eq!(*asked.lock().unwrap(), vec!["GET /v1/recoveries?stack=web".to_string()]);
+        assert_eq!(*asked.lock().unwrap(), vec!["GET /v1/stacks".to_string(), "GET /v1/recoveries?stack=web".to_string()], "the stacks' numbers, for the permission, then only the name");
     }
 
     #[tokio::test]
@@ -1724,7 +1795,8 @@ pub(crate) mod tests {
         assert_eq!(s, StatusCode::NOT_FOUND);
         let actions: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT action || ' ' || COALESCE(target, '') FROM audit ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
         assert_eq!(actions.iter().filter(|a| a.starts_with("cluster.stack")).cloned().collect::<Vec<_>>(), vec!["cluster.stack.deploy web", "cluster.stack.deploy web", "cluster.stack.deploy web", "cluster.stack.deploy web", "cluster.stack.restart web", "cluster.stack.remove web"]);
-        assert_eq!(asked.lock().unwrap().len(), 8, "a check changes nothing, so it is not on record");
+        // Leaving out the reads of the stacks (the list above, and the guard's look at their numbers).
+        assert_eq!(asked.lock().unwrap().iter().filter(|l| *l != "GET /v1/stacks").count(), 7, "a check changes nothing, so it is not on record");
     }
 
     #[tokio::test]

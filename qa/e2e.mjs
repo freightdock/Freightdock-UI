@@ -137,6 +137,26 @@ const running = (ws) => ws.length > 0 && ws.every((w) => w.status === 'running')
   r = await reader.call('DELETE', '/api/cluster/stacks/e2e-web');
   ok('a user cannot remove a stack', r.status === 403, r);
   const id = (await admin.call('GET', '/api/users')).body.find?.((u) => u.name === 'e2e-reader')?.id;
+
+  // Permissions ("Access" 25): a group given StackOperator on one stack's number starts and stops that stack only.
+  const stacks = (await admin.call('GET', '/api/cluster/stacks')).body;
+  const web = stacks.find((s) => s.name === 'e2e-web');
+  ok('a stack has its number', web && web.id >= 100, web && web.id);
+  r = await admin.call('POST', '/api/teams', { name: 'e2e-ops', members: [id] });
+  const team = r.body.id;
+  r = await admin.call('POST', '/api/permissions', { path: `/stacks/${web.id}`, role: 'StackOperator', team_id: team });
+  ok('a group is given StackOperator on it', r.status === 201, r);
+  r = await reader.call('POST', '/api/cluster/stacks/e2e-web/restart', {});
+  ok('a member of the group restarts that stack', r.status < 300, r);
+  r = await reader.call('POST', '/api/cluster/stacks/e2e-cold/start', {});
+  ok('but no other', r.status === 403, r);
+  r = await admin.call('POST', '/api/permissions', { path: '/stacks', role: 'StackOperator', team_id: team, deny: true });
+  ok('a deny on every stack is added', r.status === 201, r);
+  r = await reader.call('POST', '/api/cluster/stacks/e2e-web/restart', {});
+  ok('and wins over the permission below it', r.status === 403, r);
+  r = await admin.call('DELETE', `/api/teams/${team}`);
+  ok('the group is removed', r.status < 300, r);
+
   r = await admin.call('DELETE', `/api/users/${id}`);
   ok('the user is removed', r.status < 300, r);
 }

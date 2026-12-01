@@ -9,7 +9,7 @@
 
 import { h, mount, ago, when, shortId, bytes } from '../dom.js';
 import { get, post, put, del } from '../api.js';
-import { isAdmin } from '../state.js';
+import { can, canWithin, nodePath } from '../state.js';
 import { loadInto, table } from '../view.js';
 import { confirm } from '../confirm.js';
 import { pageHeader } from '../../finui/components/page-header/page-header.js';
@@ -48,13 +48,13 @@ export function theClusterPage({ el, signal }) {
         return emptyState(t('pages.cluster.not_connected'), t('pages.cluster.not_connected_text'));
       }
       const cl = c.cluster || {};
-      mount(head, pageHeader(c.name || t('nav.the_cluster'), t('pages.cluster.id', { id: cl.cluster_id || '' }), isAdmin() ? h('div', { class: 'row' },
-        button({ size: 'sm', onClick: () => renameCluster(c.name, reload) }, t('pages.cluster.rename')),
-        button({ size: 'sm', onClick: () => joinToken('worker') }, t('pages.cluster.add_node')),
-        button({ size: 'sm', onClick: () => joinToken('manager') }, t('pages.cluster.add_manager'))) : null));
+      mount(head, pageHeader(c.name || t('nav.the_cluster'), t('pages.cluster.id', { id: cl.cluster_id || '' }), h('div', { class: 'row' },
+        can('Sys.Modify', '/cluster') ? button({ size: 'sm', onClick: () => renameCluster(c.name, reload) }, t('pages.cluster.rename')) : null,
+        can('Sys.Join', '/cluster') ? button({ size: 'sm', onClick: () => joinToken('worker') }, t('pages.cluster.add_node')) : null,
+        can('Sys.Join', '/cluster') ? button({ size: 'sm', onClick: () => joinToken('manager') }, t('pages.cluster.add_manager')) : null)));
       mount(nodes, card({ title: t('pages.cluster.workers'), body: n ? nodeTable(n, cl.raft || [], reload) : emptyState(t('pages.cluster.no_answer'), '') }));
       mount(floats, card({ title: t('pages.cluster.floating'), sub: t('pages.cluster.floating_sub'),
-        actions: isAdmin() ? button({ size: 'sm', onClick: () => floatingDialog(reload) }, t('pages.cluster.floating_add')) : null,
+        actions: can('Network.Pool', '/network') ? button({ size: 'sm', onClick: () => floatingDialog(reload) }, t('pages.cluster.floating_add')) : null,
         body: f ? floatingTable(f, n || [], reload) : emptyState(t('pages.cluster.no_answer'), '') }));
       mount(events, card({ title: t('pages.cluster.events'), body: e ? eventTable(e) : emptyState(t('pages.cluster.no_answer'), '') }));
       return card({ title: t('pages.cluster.managers'), body: managerTable(cl.raft || [], n || []) });
@@ -149,14 +149,14 @@ function nodeTable(list, raft, reload) {
       { label: t('pages.cluster.docker'), cell: (n) => (n.report && n.report.docker_version) || '' },
       { label: t('pages.cluster.worker'), cell: workerVersion, sort: (n) => (n.worker_outdated ? 0 : 1) },
       { label: t('pages.cluster.labels'), cell: (n) => h('span', { class: 'truncate sub' }, labels(n)) },
-      ...(isAdmin() ? [{ label: '', nosort: true, cell: (n) => h('div', { class: 'row row--end nowrap' },
-        (n.fencing || {}).state === 'awaiting_authorization' ? button({ size: 'sm', variant: 'primary', onClick: () => authorize(n, reload) }, t('pages.cluster.authorize')) : null,
-        button({ size: 'sm', onClick: () => send(n, { op: 'ping' }) }, t('pages.cluster.ping')),
-        button({ size: 'sm', onClick: () => runDialog(n) }, t('pages.cluster.run')),
-        button({ size: 'sm', onClick: () => workloadDialog(n) }, t('pages.cluster.workload')),
-        button({ size: 'sm', onClick: () => labelsDialog(n, reload) }, t('pages.cluster.labels')),
-        n.draining ? button({ size: 'sm', onClick: () => undrain(n, reload) }, t('pages.cluster.undrain')) : button({ size: 'sm', onClick: () => drain(n, reload) }, t('pages.cluster.drain')),
-        button({ size: 'sm', variant: 'danger', onClick: () => removeNode(n, reload) }, t('common.remove'))) }] : []),
+      { label: '', nosort: true, cell: (n) => { const at = nodePath(n.id), mod = can('Node.Modify', at), cmd = can('Node.Commands', at); return h('div', { class: 'row row--end nowrap' },
+        mod && (n.fencing || {}).state === 'awaiting_authorization' ? button({ size: 'sm', variant: 'primary', onClick: () => authorize(n, reload) }, t('pages.cluster.authorize')) : null,
+        cmd ? button({ size: 'sm', onClick: () => send(n, { op: 'ping' }) }, t('pages.cluster.ping')) : null,
+        cmd ? button({ size: 'sm', onClick: () => runDialog(n) }, t('pages.cluster.run')) : null,
+        cmd ? button({ size: 'sm', onClick: () => workloadDialog(n) }, t('pages.cluster.workload')) : null,
+        mod ? button({ size: 'sm', onClick: () => labelsDialog(n, reload) }, t('pages.cluster.labels')) : null,
+        !mod ? null : n.draining ? button({ size: 'sm', onClick: () => undrain(n, reload) }, t('pages.cluster.undrain')) : button({ size: 'sm', onClick: () => drain(n, reload) }, t('pages.cluster.drain')),
+        can('Node.Remove', at) ? button({ size: 'sm', variant: 'danger', onClick: () => removeNode(n, reload) }, t('common.remove')) : null); } },
     ],
   });
 }
@@ -305,7 +305,7 @@ function floatingTable(list, nodes, reload) {
         ? h('div', { class: 'row wrap' }, x.exposures.map((e) => h('span', { class: 'mono nowrap' }, `${e.port}/${e.protocol} → ${e.stack}.${e.service}:${e.container_port}`)))
         : h('span', { class: 'sub' }, t('pages.cluster.floating_exposes_nothing'))) },
       { label: t('pages.cluster.floating_since'), cell: (x) => (x.since ? h('span', { class: 'nowrap', title: when(sec(x.since)) }, ago(sec(x.since))) : '') },
-      ...(isAdmin() ? [{ label: '', nosort: true, cell: (x) => h('div', { class: 'row row--end' }, button({ size: 'sm', variant: 'danger', onClick: () => removeFloating(x.address, reload) }, t('common.remove'))) }] : []),
+      ...(can('Network.Pool', '/network') ? [{ label: '', nosort: true, cell: (x) => h('div', { class: 'row row--end' }, button({ size: 'sm', variant: 'danger', onClick: () => removeFloating(x.address, reload) }, t('common.remove'))) }] : []),
     ],
   });
 }
@@ -354,7 +354,7 @@ export function storageTable(list, nodes, reload) {
         ? h('div', { class: 'stack stack--tight' }, x.volumes.map(volume))
         : h('span', { class: 'sub' }, t('pages.cluster.storage_no_volumes'))), sort: (x) => (x.volumes || []).length },
       { label: t('pages.cluster.storage_health'), cell: health, sort: (x) => (x.health || []).filter((n) => !n.ok).length },
-      ...(isAdmin() ? [{ label: '', nosort: true, cell: (x) => h('div', { class: 'row row--end nowrap' },
+      ...(canWithin('Storage.Modify', '/storage') ? [{ label: '', nosort: true, cell: (x) => !can('Storage.Modify', `/storage/${x.name}`) ? '' : h('div', { class: 'row row--end nowrap' },
         x.driver === 'cephfs' ? button({ size: 'sm', onClick: () => storageKeysDialog(x, reload) }, t('pages.cluster.storage_keys')) : null,
         x.driver === 'smb' ? button({ size: 'sm', onClick: () => storagePasswordDialog(x, reload) }, t('pages.cluster.storage_password_button')) : null,
         button({ size: 'sm', variant: 'danger', disabled: (x.volumes || []).length > 0, title: (x.volumes || []).length ? t('pages.cluster.storage_in_use') : null, onClick: () => removeStorage(x.name, reload) }, t('common.remove'))) }] : []),

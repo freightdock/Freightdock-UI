@@ -8,8 +8,8 @@
 
 import { h, mount, ago, when, shortId } from '../dom.js';
 import { get, post, put, del } from '../api.js';
-import { isAdmin, may } from '../state.js';
-import { grantsDialog } from '../grants.js';
+import { can, stackPath } from '../state.js';
+import { permissionsDialog } from '../permissions.js';
 import { loadInto, table } from '../view.js';
 import { confirm } from '../confirm.js';
 import { pageHeader } from '../../finui/components/page-header/page-header.js';
@@ -89,7 +89,7 @@ export function clusterStacksPage({ el, signal }) {
       names = new Map((nodes || []).map((n) => [n.id, shownName(n)]));
       nodeList = nodes || [];
       mount(head, pageHeader(t('pages.cluster_stacks.title'), t('pages.cluster_stacks.sub'),
-        c.connected && isAdmin() ? button({ size: 'sm', variant: 'primary', href: '/cluster/stacks/new' }, t('pages.cluster_stacks.deploy')) : null));
+        c.connected && can('Stack.Deploy', '/stacks') ? button({ size: 'sm', variant: 'primary', href: '/cluster/stacks/new' }, t('pages.cluster_stacks.deploy')) : null));
       if (!c.connected) { mount(bar); barFor = ''; return emptyState(t('pages.cluster.not_connected'), t('pages.cluster.not_connected_text')); }
       if (!stacks.length) { mount(bar); barFor = ''; return emptyState(t('pages.cluster_stacks.none'), t('pages.cluster_stacks.none_text')); }
       const key = (nodes || []).map((n) => `${n.id}=${shownName(n)}`).join(',');
@@ -112,18 +112,20 @@ function stackCard(s, reload) {
   const w = s.workloads || [];
   const up = w.filter((x) => x.status === 'running').length;
   const state = s.stopped ? status({ tone: 'info' }, t('pages.cluster_stacks.stopped')) : status({ tone: up === w.length ? 'good' : 'warning' }, t('pages.cluster_stacks.running_n', { n: up, of: w.length }));
-  // Starting, stopping and restarting: an administrator's, or somebody's the stack is granted to ("Access" 24).
-  const operate = may('stack', s.name) ? [
+  // Each button is its privilege on the stack ("Access" 25).
+  const at = stackPath(s);
+  const operate = can('Stack.Operate', at) ? [
     s.stopped
       ? button({ size: 'sm', onClick: () => act(s.name, 'start', reload) }, t('pages.cluster_stacks.start'))
       : button({ size: 'sm', onClick: () => act(s.name, 'stop', reload) }, t('pages.cluster_stacks.stop')),
     s.stopped ? null : button({ size: 'sm', onClick: () => act(s.name, 'restart', reload) }, t('pages.cluster_stacks.restart')),
   ] : [];
-  const actions = operate.length ? h('div', { class: 'row nowrap' }, operate, isAdmin() ? [
-    s.name === SYSTEM ? null : button({ size: 'sm', href: `/cluster/stacks/${encodeURIComponent(s.name)}/edit` }, t('pages.cluster_stacks.edit')),
-    button({ size: 'sm', onClick: () => exposeDialog(s, reload) }, t('pages.cluster_stacks.exposures')),
-    s.name === SYSTEM ? null : button({ size: 'sm', onClick: () => grantsDialog('stack', s.name, s.name) }, t('operators.button')),
-    s.name === SYSTEM ? null : button({ size: 'sm', variant: 'danger', onClick: () => removeStack(s.name, reload) }, t('common.remove'))] : null) : null;
+  const more = [
+    s.name === SYSTEM || !can('Stack.Deploy', at) ? null : button({ size: 'sm', href: `/cluster/stacks/${encodeURIComponent(s.name)}/edit` }, t('pages.cluster_stacks.edit')),
+    can('Network.Expose', at) ? button({ size: 'sm', onClick: () => exposeDialog(s, reload) }, t('pages.cluster_stacks.exposures')) : null,
+    s.name === SYSTEM || !can('Access.Audit', '/access') ? null : button({ size: 'sm', onClick: () => permissionsDialog(at, `${s.name} (${s.id || '-'})`) }, t('perms.button')),
+    s.name === SYSTEM || !can('Stack.Remove', at) ? null : button({ size: 'sm', variant: 'danger', onClick: () => removeStack(s.name, reload) }, t('common.remove'))].filter(Boolean);
+  const actions = operate.length || more.length ? h('div', { class: 'row nowrap' }, operate, more) : null;
   const services = Object.entries(s.services || {}).map(([k, v]) => `${k} (${v.image}, ${v.replicas}x)`).join(', ');
   return card({
     title: h('span', { class: 'row' }, h('span', { class: 'mono' }, s.name), state),
@@ -131,7 +133,7 @@ function stackCard(s, reload) {
       s.subnet ? h('span', { class: 'mono' }, ` · ${t('pages.cluster_stacks.network', { subnet: s.subnet })}`) : null,
       h('span', null, ` · ${(s.nodes || []).length ? t('pages.cluster_stacks.runs_on', { nodes: s.nodes.map((id) => names.get(id) || shortId(id)).join(', ') }) : t('pages.cluster_stacks.runs_anywhere')}`)),
     actions,
-    body: h('div', { class: 'stack' }, s.description ? h('p', null, s.description) : null, modeLine(s), workloadTable(w, reload), reachTable(s), volumesLine(s)),
+    body: h('div', { class: 'stack' }, s.description ? h('p', null, s.description) : null, modeLine(s), workloadTable(w, reload, at), reachTable(s), volumesLine(s)),
   });
 }
 
@@ -218,7 +220,7 @@ function lastLine(c) {
   return `${tOr(`pages.cluster_stacks.op.${c.op && c.op.op}`, (c.op && c.op.op) || '')}: ${tOr(`pages.cluster_stacks.cmd.${c.status}`, c.status)}${c.message ? `, ${c.message}` : ''}`;
 }
 
-function workloadTable(rows, reload) {
+function workloadTable(rows, reload, at) {
   return table({
     rows, filter: false, dense: true, empty: [t('pages.cluster_stacks.no_workloads'), ''],
     columns: [
@@ -233,7 +235,7 @@ function workloadTable(rows, reload) {
         : w.moving_from
           ? status({ tone: 'info', line: true }, t('pages.cluster_stacks.moving_from', { node: names.get(w.moving_from) || shortId(w.moving_from) }))
           : h('span', { class: 'truncate sub', title: lastLine(w.last_command) }, lastLine(w.last_command))) },
-      ...(isAdmin() ? [{ label: '', nosort: true, cell: (w) => (w.node_id ? button({ size: 'sm', onClick: () => moveDialog(w, reload) }, t('pages.cluster_stacks.move')) : null) }] : []),
+      ...(can('Stack.Move', at) ? [{ label: '', nosort: true, cell: (w) => (w.node_id ? button({ size: 'sm', onClick: () => moveDialog(w, reload) }, t('pages.cluster_stacks.move')) : null) }] : []),
     ],
   });
 }

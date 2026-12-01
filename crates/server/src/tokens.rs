@@ -28,6 +28,8 @@ pub struct TokenUse {
     pub id: i64,
     pub name: String,
     pub read_only: bool,
+    /// The role it is narrowed to, if any ("Access" 25).
+    pub role: Option<String>,
 }
 
 pub fn router() -> Router<App> {
@@ -66,11 +68,11 @@ pub async fn lookup(db: &Db, token: &str, ip: Option<String>) -> anyhow::Result<
         let t = now();
         let row = c
             .query_row(
-                "SELECT u.id, u.name, u.role, k.id, k.name, k.read_only, k.last_used_at FROM api_tokens k JOIN users u ON u.id = k.user_id
+                "SELECT u.id, u.name, u.role, k.id, k.name, k.read_only, k.last_used_at, k.role FROM api_tokens k JOIN users u ON u.id = k.user_id
                  WHERE k.token_hash = ?1 AND (k.expires_at IS NULL OR k.expires_at > ?2) AND u.disabled = 0",
                 params![hash, t],
                 |r| {
-                    let token = TokenUse { id: r.get(3)?, name: r.get(4)?, read_only: r.get(5)? };
+                    let token = TokenUse { id: r.get(3)?, name: r.get(4)?, read_only: r.get(5)?, role: r.get(7)? };
                     Ok((User { id: r.get(0)?, name: r.get(1)?, role: r.get(2)?, token: Some(token) }, r.get::<_, Option<i64>>(6)?))
                 },
             )
@@ -103,10 +105,10 @@ async fn list(State(app): State<App>, a: Authed) -> ApiResult<Json<Value>> {
     let rows = app
         .db
         .call(move |c| {
-            let mut st = c.prepare("SELECT id, name, hint, read_only, created_at, expires_at, last_used_at, last_used_ip FROM api_tokens WHERE user_id = ?1 ORDER BY id")?;
+            let mut st = c.prepare("SELECT id, name, hint, read_only, created_at, expires_at, last_used_at, last_used_ip, role FROM api_tokens WHERE user_id = ?1 ORDER BY id")?;
             let rows = st.query_map([uid], |r| {
                 Ok(json!({
-                    "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "hint": r.get::<_, String>(2)?, "read_only": r.get::<_, bool>(3)?,
+                    "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "hint": r.get::<_, String>(2)?, "read_only": r.get::<_, bool>(3)?, "role": r.get::<_, Option<String>>(8)?,
                     "created_at": r.get::<_, i64>(4)?, "expires_at": r.get::<_, Option<i64>>(5)?, "last_used_at": r.get::<_, Option<i64>>(6)?,
                     "last_used_ip": r.get::<_, Option<String>>(7)?,
                 }))
@@ -124,6 +126,9 @@ struct Create {
     expires_days: Option<i64>,
     #[serde(default)]
     read_only: bool,
+    /// A role to narrow it to: only that role's privileges, where its owner has them ("Access" 25).
+    #[serde(default)]
+    role: Option<String>,
 }
 
 /// `POST /api/tokens`: a new token, answered once.
@@ -138,11 +143,18 @@ async fn create(State(app): State<App>, a: Authed, Json(c): Json<Create>) -> Api
     {
         return Err(ApiError::bad(format!("A token is good for 1 to {MAX_DAYS} days, or until it is revoked.")).field("expires_days"));
     }
+    let role = c.role.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+    if let Some(r) = role.clone() {
+        let there = crate::access::perm::builtin_role(&r).is_some() || app.db.call(move |c| Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM roles WHERE name = ?1)", [r], |x| x.get::<_, bool>(0))?)).await?;
+        if !there {
+            return Err(ApiError::bad("There is no role of that name.").field("role"));
+        }
+    }
     let (token, hash) = make();
     let hint = token[token.len() - 4..].to_string();
     let t = now();
     let expires_at = c.expires_days.map(|d| t + d * 86_400);
-    let (uid, n, read_only) = (a.session.user.id, name.clone(), c.read_only);
+    let (uid, n, read_only, r) = (a.session.user.id, name.clone(), c.read_only, role.clone());
     let id = app
         .db
         .call(move |conn| {
@@ -151,8 +163,8 @@ async fn create(State(app): State<App>, a: Authed, Json(c): Json<Create>) -> Api
                 return Ok(None);
             }
             conn.execute(
-                "INSERT INTO api_tokens (user_id, name, token_hash, hint, read_only, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![uid, n, hash, hint, read_only, t, expires_at],
+                "INSERT INTO api_tokens (user_id, name, token_hash, hint, read_only, created_at, expires_at, role) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![uid, n, hash, hint, read_only, t, expires_at, r],
             )?;
             Ok(Some(conn.last_insert_rowid()))
         })
@@ -160,7 +172,7 @@ async fn create(State(app): State<App>, a: Authed, Json(c): Json<Create>) -> Api
         .ok_or_else(|| ApiError::conflict("You have a token by that name already.").field("name"))?;
     let detail = [read_only.then_some("read-only".to_string()), c.expires_days.map(|d| format!("{d} days"))].into_iter().flatten().collect::<Vec<_>>().join(", ");
     audit::record(&app.db, Some(&a.session.user), a.ip, Entry { action: "token.create", target: Some(name.clone()), detail: (!detail.is_empty()).then_some(detail) }).await;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name, "token": token, "read_only": read_only, "expires_at": expires_at }))))
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name, "token": token, "read_only": read_only, "role": role, "expires_at": expires_at }))))
 }
 
 /// `DELETE /api/tokens/{id}`: the token stops working at once.

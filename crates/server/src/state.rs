@@ -28,6 +28,8 @@ pub struct AppState {
     pub data_dir: std::sync::OnceLock<std::path::PathBuf>,
     /// The MCP sessions `initialize` began ("MCP" 1).
     pub mcp: crate::mcp::Sessions,
+    /// The stacks' numbers by name, as the managers last said, and when ("Access" 25).
+    pub stack_ids: std::sync::Mutex<(Option<std::time::Instant>, std::collections::HashMap<String, u32>)>,
 }
 
 impl AppState {
@@ -44,6 +46,7 @@ impl AppState {
             cluster: Default::default(),
             data_dir: Default::default(),
             mcp: Default::default(),
+            stack_ids: Default::default(),
         })
     }
 }

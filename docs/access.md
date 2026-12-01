@@ -2,11 +2,10 @@
 
 ## Administrators and users
 
-Everybody is an **Administrator** or a **user**:
-
-- An Administrator changes the cluster (deploys, starts, stops and removes stacks; joins, labels, commands,
-  authorizes and removes nodes; makes join tokens) and Freightdock's own settings, users and teams.
-- A user reads the cluster: its managers, nodes, stacks, events and recoveries. Every change is refused.
+Everybody is an **Administrator** or a **user**, and that puts them in a built-in group: Administrators may do
+everything, Users read the cluster. What anybody else may do, more or less, is given with **permissions**, as in
+Proxmox: a role (a set of privileges) on a path, to a person or a group, or denied there. See
+[permissions.md](permissions.md) for every privilege, path and built-in role, with examples.
 
 **Users** (administrators): make a local user with a name and a password (at least 12 characters), set the role, rename,
 disable and enable, give a new password, remove. Disabling and a new password end that person's sessions at once.
@@ -24,12 +23,15 @@ and their provider's groups can make them Administrators.
 **Users**, the teams part: make a team, name its members. A person sees the names of the teams they are in. A sign-in
 provider can put people in teams from its groups ([sso.md](sso.md)).
 
-Teams give no rights of their own yet: finer roles (per stack or per node) come with the features that need them.
+A team is a group for permissions: give it a role on a path on the **Permissions** page, and every member has it. A
+sign-in provider's groups can put people in teams at every sign-in, so membership is kept in the provider
+([sso.md](sso.md)).
 
 ## API tokens
 
 In **Account**, anybody makes API tokens for scripts: shown once, good for 30, 90 or 365 days or until revoked, and
-read-only if you like. A token may do what its owner may, as they are now; a read-only one only reads. See
+read-only, or narrowed to a role, if you like. A token may do what its owner may, as they are now, or less: a
+read-only one only reads, and one narrowed to a role has only that role's privileges where its owner has them. See
 [reference/api.md](reference/api.md).
 
 ## Logs

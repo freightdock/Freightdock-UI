@@ -10,6 +10,7 @@
 // Notifications: channels the leading manager tells the cluster's news through ("Cluster" 27), each secret never shown.
 // Import from Portainer ("Portainer" 11): a Portainer's Compose stacks, read only, brought in as cluster stacks.
 
+import { can, canWithin } from '../state.js';
 import { h, mount, bytes, when, ago } from '../dom.js';
 import { get, post, put, del, download } from '../api.js';
 import { loadInto, table } from '../view.js';
@@ -48,35 +49,37 @@ export function integrationsPage({ el, signal }) {
   const reload = loadInto(body, {
     signal,
     load: async (s) => {
-      const [c, st, n, b, rg, nt, pt] = await Promise.all([get('/api/cluster/settings', { signal: s }), get('/api/cluster/storage', { signal: s }).catch(() => null), get('/api/cluster/nodes', { signal: s }).catch(() => []),
+      const [c, st, n, b, rg, nt, pt] = await Promise.all([get('/api/cluster/settings', { signal: s }).catch(() => ({})), get('/api/cluster/storage', { signal: s }).catch(() => null), get('/api/cluster/nodes', { signal: s }).catch(() => []),
         get('/api/cluster/backups', { signal: s }).catch(() => null), get('/api/cluster/registries', { signal: s }).catch(() => null),
         get('/api/cluster/notifications', { signal: s }).catch(() => null), get('/api/portainer', { signal: s }).catch(() => null)]);
       return { c, st, n, b, rg, nt, pt };
     },
     draw: ({ c, st, n, b, rg, nt, pt }) => {
       const s = c.settings || {};
+      // Each card is shown to whoever may see what it holds ("Access" 25).
+      const sys = can('Sys.Audit', '/cluster'), backup = can('Sys.Backup', '/cluster');
       return h('div', { class: 'stack' },
-        card({ title: t('pages.integrations.shares'), sub: t('pages.integrations.shares_sub'),
-          actions: button({ size: 'sm', onClick: () => storageDialog(reload) }, t('pages.cluster.storage_add')),
+        !canWithin('Storage.Audit', '/storage') ? null : card({ title: t('pages.integrations.shares'), sub: t('pages.integrations.shares_sub'),
+          actions: can('Storage.Modify', '/storage') ? button({ size: 'sm', onClick: () => storageDialog(reload) }, t('pages.cluster.storage_add')) : null,
           body: st ? storageTable(st, n || [], reload) : emptyState(t('pages.cluster.no_answer'), '') }),
-        ceph,
-        card({ title: t('pages.integrations.registries'), sub: t('pages.integrations.registries_sub'),
-          actions: button({ size: 'sm', onClick: () => registryDialog(null, reload) }, t('pages.integrations.registry_add')),
+        can('Storage.Audit', '/storage') ? ceph : null,
+        !can('Registry.Audit', '/integrations/registries') ? null : card({ title: t('pages.integrations.registries'), sub: t('pages.integrations.registries_sub'),
+          actions: can('Registry.Modify', '/integrations/registries') ? button({ size: 'sm', onClick: () => registryDialog(null, reload) }, t('pages.integrations.registry_add')) : null,
           body: rg ? registryTable(rg, reload) : emptyState(t('pages.cluster.no_answer'), '') }),
-        card({ title: t('pages.integrations.notifications'), sub: t('pages.integrations.notifications_sub'),
-          actions: nt ? button({ size: 'sm', onClick: () => channelDialog(null, nt.events, reload) }, t('pages.integrations.channel_add')) : null,
+        !can('Notify.Audit', '/integrations/notifications') ? null : card({ title: t('pages.integrations.notifications'), sub: t('pages.integrations.notifications_sub'),
+          actions: nt && can('Notify.Modify', '/integrations/notifications') ? button({ size: 'sm', onClick: () => channelDialog(null, nt.events, reload) }, t('pages.integrations.channel_add')) : null,
           body: nt ? channelTable(nt, reload) : emptyState(t('pages.cluster.no_answer'), '') }),
-        card({ title: t('pages.integrations.fencing'), sub: t('pages.integrations.fencing_sub'),
+        !sys ? null : card({ title: t('pages.integrations.fencing'), sub: t('pages.integrations.fencing_sub'),
           body: h('div', { class: 'stack' },
             s.proxmox || s.redfish ? null : callout({ tone: 'info', title: t('pages.integrations.no_provider'), body: t('pages.integrations.no_provider_text') }),
             proxmoxBlock(s.proxmox, reload), redfishBlock(s.redfish, reload), guestTable(n || [], { proxmox: !!s.proxmox, redfish: !!s.redfish }, reload)) }),
-        card({ title: t('pages.integrations.backups'), sub: t('pages.integrations.backups_sub'),
+        !backup ? null : card({ title: t('pages.integrations.backups'), sub: t('pages.integrations.backups_sub'),
           actions: button({ size: 'sm', variant: 'primary', onClick: () => backupNow() }, t('pages.integrations.backup_now')),
           body: backups(s, reload) }),
-        card({ title: t('pages.integrations.stored'), sub: t('pages.integrations.stored_sub'), body: storedBackups(b, !!s.backup_passphrase_set) }),
+        !backup ? null : card({ title: t('pages.integrations.stored'), sub: t('pages.integrations.stored_sub'), body: storedBackups(b, !!s.backup_passphrase_set) }),
         pt ? portainerCard(pt, reload) : null,
-        card({ title: t('pages.integrations.timings'), sub: t('pages.integrations.timings_sub'), body: timings(s, reload) }),
-        card({ title: t('pages.integrations.manager'), sub: t('pages.integrations.manager_sub'), body: managerFacts(c.manager || {}) }));
+        !sys ? null : card({ title: t('pages.integrations.timings'), sub: t('pages.integrations.timings_sub'), body: timings(s, reload) }),
+        !sys ? null : card({ title: t('pages.integrations.manager'), sub: t('pages.integrations.manager_sub'), body: managerFacts(c.manager || {}) }));
     },
   });
 }

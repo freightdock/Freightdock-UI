@@ -371,3 +371,8 @@
 .fd-terminal { height: calc(100dvh - 260px); min-height: 320px; padding: 8px; border-radius: var(--radius); background: var(--bg-sunken); overflow: hidden; }
 .fd-terminal:empty { display: none; }
 .fd-terminal .xterm { height: 100%; }
+
+/* ------------------------------------------------------------ a role's privileges ("Access" 25) */
+/* One fieldset per kind of privilege (Stack, Node, Sys...), side by side where they fit. */
+.fd-priv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; }
+.fd-priv-grid fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }

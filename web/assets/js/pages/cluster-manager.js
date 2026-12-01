@@ -9,7 +9,7 @@ import { navigate } from '../router.js';
 import { confirm } from '../confirm.js';
 import { toast } from '../../finui/components/toast/toast.js';
 import { callout } from '../../finui/components/callout/callout.js';
-import { isAdmin } from '../state.js';
+import { can } from '../state.js';
 import { loadInto, table } from '../view.js';
 import { pageHeader } from '../../finui/components/page-header/page-header.js';
 import { card } from '../../finui/components/card/card.js';
@@ -44,8 +44,8 @@ export function clusterManagerPage({ el, params, signal }) {
       mount(head, pageHeader(managerName(m), m.name ? t('pages.cluster_manager.sub_named', { addr: m.addr }) : t('pages.cluster_manager.sub'),
         h('div', { class: 'row' },
           button({ size: 'sm', href: '/cluster' }, t('pages.cluster_node.back')),
-          isAdmin() ? button({ size: 'sm', onClick: () => rename(m, reload) }, t('pages.cluster_node.rename')) : null,
-          isAdmin() && raft.filter((x) => x.voter).length > 1 ? button({ size: 'sm', variant: 'danger', onClick: () => removeManager(m) }, t('common.remove')) : null)));
+          can('Sys.Modify', '/cluster') ? button({ size: 'sm', onClick: () => rename(m, reload) }, t('pages.cluster_node.rename')) : null,
+          can('Sys.Managers', '/cluster') && raft.filter((x) => x.voter).length > 1 ? button({ size: 'sm', variant: 'danger', onClick: () => removeManager(m) }, t('common.remove')) : null)));
       const nodes = n || [];
       const local = nodes.find((x) => nodeHost(x) === hostOf(m.addr));
       const heard = nodes.filter((x) => { const b = heardBy(x, raft); return b && b.raft_id === m.raft_id; });

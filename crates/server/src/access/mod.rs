@@ -4,3 +4,6 @@
 #[cfg(test)]
 pub mod api_tests;
 pub mod routes;
+
+pub mod admin;
+pub mod perm;

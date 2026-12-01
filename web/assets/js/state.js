@@ -9,10 +9,30 @@ export const state = {
   user: null,     // { id, name, role }
 };
 
+/** Whether the person's role is Administrator: what they are called, never what they may do (that is `can`). */
 export const isAdmin = () => !!state.user && state.user.role === 'admin';
-/** Whether the person may operate the stack or node `target` (`kind` 'stack' or 'node'): an administrator, or by a
- *  grant ("Access" 24). */
-export const may = (kind, target) => isAdmin() || ((state.user && state.user.grants) || []).some((g) => g.kind === kind && g.target === target);
+
+// What the person may do ("Access" 25, docs/permissions.md): the same rules as the server's `access::perm`, from the
+// permissions `/api/me` sends. The server holds every request to them; these only decide what is offered.
+const perms = () => (state.user && state.user.permissions) || { allow: [], deny: [] };
+/** Whether a permission on `on` holds for `path`: the same path or one under it. */
+export const covers = (on, path) => on === '/' || path === on || path.startsWith(on + '/');
+const tokenLets = (p, x) => (!x.read_only || p.endsWith('.Audit')) && (!x.only || x.only.includes(p));
+const denied = (p, path, x) => (x.deny || []).some((d) => d.privs.includes(p) && covers(d.path, path));
+/** Whether the person has privilege `p` on `path`. */
+export function can(p, path) {
+  const x = perms();
+  return tokenLets(p, x) && !denied(p, path, x) && (x.allow || []).some((a) => a.privs.includes(p) && covers(a.path, path));
+}
+/** Whether they have `p` on `path` or on something under it: enough to be shown the list. */
+export function canWithin(p, path) {
+  const x = perms();
+  return can(p, path) || (tokenLets(p, x) && (x.allow || []).some((a) => a.privs.includes(p) && covers(path, a.path) && !denied(p, a.path, x)));
+}
+/** A stack's permission path: `/stacks/{its number}`, or `/stacks` for one without a number yet. */
+export const stackPath = (s) => (s && s.id ? `/stacks/${s.id}` : '/stacks');
+/** A node's permission path. */
+export const nodePath = (id) => `/nodes/${id}`;
 
 /** 'device', 'light' or 'dark'. */
 export function themeChoice() {

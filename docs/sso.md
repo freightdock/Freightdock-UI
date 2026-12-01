@@ -47,6 +47,22 @@ Placeholders: Authentik at `https://auth.example.com`, Freightdock at `https://f
    - switch **Single sign-on** on, and Save.
 5. Sign out and use **Sign in with Authentik** on the sign-in page.
 
+### Finer permissions from Authentik's groups
+
+The two groups above say who comes in, and whether as an Administrator or a user. For anything finer, let Authentik's
+other groups become Freightdock's groups ("teams") at every sign-in, and give those groups roles on the
+**Permissions** page ([permissions.md](permissions.md)):
+
+1. In Authentik, make the groups, such as `freightdockGlobalReader`, `FreightdockCephAdmin` and
+   `FreightdockDisallowNetworking`, and put people in them.
+2. In Freightdock, Settings, **Single sign-on**, the provider's **Teams**: switch them on, tick **Make missing teams**,
+   and add a rule `/^(?i)freightdock(.+)$/` to `Freightdock$1`, or one line per group.
+3. On the **Permissions** page give each group its role: `Auditor` on `/` for `FreightdockGlobalReader`, a role of
+   your own with the storage privileges on `/storage` for `FreightdockCephAdmin`, and for
+   `FreightdockDisallowNetworking` a **deny** of a role with `Network.Pool` and `Network.Expose` on `/`.
+
+Taking somebody out of a group in Authentik takes them out of it here at their next sign-in.
+
 A local administrator called `alice` who signs in through Authentik as `alice` lands in that same account, which is
 linked from then on (found by Authentik's subject, never again by name). Its password keeps working.
 

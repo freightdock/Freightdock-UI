@@ -238,6 +238,13 @@ async fn run(config: Config) -> Result<()> {
     }
     if let Some(c) = cluster {
         let _ = app.cluster.set(c);
+        // A stack's grants of before (by name) become permissions once the managers have given it a number.
+        let a = app.clone();
+        tokio::spawn(async move {
+            while grants::move_stack_grants(&a).await > 0 {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        });
     }
     let ui = axum::Router::new().fallback(web::serve).with_state(app.clone());
     let router = web::harden(api::router(app.clone()).route("/api/health", get(|| async { "ok" })).fallback_service(ui));

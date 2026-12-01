@@ -72,7 +72,10 @@ sign-out, or when its user is removed or disabled.
 
 Every session has a CSRF token, handed out by `GET /api/me`. The `Authed` extractor (`api.rs`) refuses a request without
 a good session, a changing request (not GET/HEAD/OPTIONS) without `X-CSRF-Token`, and a changing request or a WebSocket
-upgrade whose `Origin` is not this server. `Admin` is `Authed` and an administrator.
+upgrade whose `Origin` is not this server, and carries the person's permissions (`access::perm::load`: their own,
+their groups', the built-in groups', what their token leaves); `Authed::can` and `need` ask them. The guard
+(`access::routes`) holds every route to a privilege on a path before the handler runs; `Admin` is `Authed` the guard
+let through ("Access" 25).
 
 What can take a node over (a shell, an upgrade, a binary for one) also calls `signin::confirm::recent`: the session
 signed in, or gave its password again (`POST /api/me/confirm`), within ten minutes, else 403 `code: "confirm"`.
@@ -229,8 +232,9 @@ node with its workloads, a line per pair of ends sized by its bytes per second, 
 starts, stops and removes them in the code editor. `cluster.js` asks `/api/cluster` whether the managers answer, at
 most once a minute, and the shell makes its menus again when that changes.
 
-**Roles in the UI.** `state.isAdmin()` decides whether a change's button is drawn; the server refuses the rest all
-the same. Users and teams are `/users`, the activity log `/activity`, the auth log `/auth-log`, Settings (appearance,
+**Permissions in the UI.** `state.can(privilege, path)` (the server's rules, from `/api/me`) decides whether a
+button is drawn; the server refuses the rest all the same. Roles and permissions are `/permissions`
+(`permissions.js`), and a stack's or node's Permissions button opens the same list for its path. Users and teams are `/users`, the activity log `/activity`, the auth log `/auth-log`, Settings (appearance,
 sign-in providers, two-factor) `/settings`. Account has the person's own password, two-factor, the link to a provider,
 API tokens and the CA to trust.
 

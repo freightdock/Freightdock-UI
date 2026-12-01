@@ -361,7 +361,8 @@
     "cluster_stacks": "Cluster stacks",
     "cluster_network": "Network",
     "integrations": "Integrations",
-    "upgrades": "Upgrades"
+    "upgrades": "Upgrades",
+    "permissions": "Permissions"
   },
   "routes": {
     "setup": "Set up",
@@ -414,19 +415,6 @@
     "code_help": "The six digits from your authenticator app, or a recovery code.",
     "sso": "A shell, an upgrade of the cluster and a binary for it want a sign-in from the last ten minutes. You signed in through a provider: sign in there again to go on.",
     "sign_in_again": "Sign in again"
-  },
-  "operators": {
-    "button": "Operators",
-    "title": "Who may operate {name}",
-    "who": "Person or team",
-    "add": "Let them operate it",
-    "choose": "Choose a person or a team",
-    "none": "Only administrators.",
-    "team": "Team {name}",
-    "what": {
-      "stack": "Besides administrators, these may start, stop and restart this stack. Editing, deploying and removing it stay an administrator's.",
-      "node": "Besides administrators, these may read this node's Docker pages (containers, their logs, images, volumes, networks) and start, stop and restart its containers. Shells, pulling, pruning and removing stay an administrator's."
-    }
   },
   "pages": {
     "networks": {
@@ -637,7 +625,11 @@
       "connect_agent": "Connect an AI agent",
       "connect_agent_sub": "Freightdock is an MCP server: an agent such as Claude Code can look at the cluster's nodes, stacks and events, deploy, start and stop stacks and read a container's logs through it, as you.",
       "node_tool": "Claude Code, and any Node tool",
-      "copy_command": "Copy the command"
+      "copy_command": "Copy the command",
+      "token_role": "Narrow it to a role",
+      "token_role_all": "No: everything you may",
+      "token_role_help": "Only that role's privileges, where you have them. A token never does more than you may.",
+      "token_role_is": "only {role}"
     },
     "settings": {
       "preset_placeholder": "None: FinUI as it ships",
@@ -1894,5 +1886,55 @@
     "qr_code": {
       "label": "QR code"
     }
+  },
+  "perms": {
+    "button": "Permissions",
+    "title": "Permissions",
+    "sub": "Who may do what, as in Proxmox: a role (a set of privileges) given to a person or a group on a path, for everything under it. A deny takes the privilege away there, whatever else gives it.",
+    "permissions": "Permissions",
+    "permissions_sub": "Each gives a role on a path, or denies it there. / is everything; /stacks/105 is one stack, by its number.",
+    "path": "Path",
+    "who": "Person or group",
+    "role": "Role",
+    "add": "Add permission",
+    "deny_label": "Deny instead: take this role's privileges away on the path, whatever else gives them",
+    "choose_who": "Choose a person or a group",
+    "builtin_groups": "Built-in groups",
+    "groups": "Groups",
+    "people": "People",
+    "builtin": {
+      "admins": "Administrators (built in)",
+      "users": "Users, everybody (built in)"
+    },
+    "group": "Group {name}",
+    "builtin_mark": "(built in)",
+    "builtin_word": "built in",
+    "none": "No permission here.",
+    "denied": "denied",
+    "allowed": "allowed",
+    "remove_title": "Remove this permission?",
+    "remove_body": "{role} on {path} for {who}.",
+    "dialog_title": "Permissions on {name}",
+    "dialog_text": "Those on {path} itself, and those from above it, which hold here too. A deny wins.",
+    "from_above": "From above",
+    "roles": "Roles",
+    "roles_sub": "A role is a set of privileges. The built-in ones stay as they are; make your own beside them.",
+    "role_add": "New role",
+    "role_edit": "The privileges of {name}",
+    "role_name": "Name",
+    "role_remove_title": "Remove the role {name}?",
+    "role_remove_body": "Only a role no permission or API token has can be removed.",
+    "no_roles": "No roles.",
+    "privileges": "Privileges",
+    "all": "all of them",
+    "root": "root",
+    "root_title": "Gives root on the nodes, or a way to every other privilege",
+    "root_note": "A privilege marked root gives root on the nodes, or a way to every other privilege: give it as you would make somebody an administrator.",
+    "effective": "What a person ends up with",
+    "effective_sub": "Their own permissions, their groups' and the built-in groups', path by path.",
+    "choose_person": "Choose a person",
+    "person": "Person",
+    "nothing": "Nothing at all.",
+    "deny_wins": "A denied privilege is gone on its path and under it, whatever allows it."
   }
 }
