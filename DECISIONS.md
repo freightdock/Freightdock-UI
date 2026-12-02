@@ -229,6 +229,16 @@ pointer to what replaced it.
    there would run in Freightdock's page with the session of whoever clicked. Account follows such an address only when
    it is http or https, whatever the server says, as FinUI's `h()` does for every link ("UI" 2).
 
+17. Groups by name (2026-12-02, owner's wish: Bob is in the provider's group `freightdockGlobalReader` "so he gets
+    full read permissions"). Teams are shown as groups, managed on the Permissions page beside the permissions they
+    hold ("Access" 25). A provider with `teams.by_name` puts a person, at every sign-in, in each Freightdock group
+    named as one of their groups (case ignored, as group names are), and takes them out with the group as in 11. By
+    name never makes a group: the group and its permissions are made in Freightdock first, so a provider's other
+    groups make nothing, and no group gets permissions by accident. Rules stay for names that differ. A new provider
+    starts with groups from the provider and by name on; one kept from before keeps what it had. `GET /api/teams`
+    shows who a provider put in a group (`synced_by`) and how many permissions the group has.
+
+
 ## LDAP
 
 1. LDAP and Active Directory sign people in through Freightdock's own password form (from 1.0.0, M4): the local accounts
@@ -510,9 +520,8 @@ pointer to what replaced it.
     A grant goes with its stack or node when Freightdock removes it, so a stack made later under the same name starts
     with none; an administrator needs none and cannot be given one. `/api/me` lists a person's grants, for the pages to
     show the buttons. Giving and taking away are in the activity log (`cluster.grant.add`, `cluster.grant.remove`).
-25. Permissions as Proxmox has them (2026-12-01, owner's wish: "it should be fully modular", "the same way proxmox
-    handles permissions"): privileges (`access::perm::PRIVS`, each marked when it gives root on the nodes or a way
-    to every other privilege), roles (sets of privileges: five built in and unchangeable, `Administrator`,
+25. Permissions on paths (2026-12-01, owner's wish: "it should be fully modular"): privileges
+    (`access::perm::PRIVS`, each marked when it gives root on the nodes or a way to every other privilege), roles (sets of privileges: five built in and unchangeable, `Administrator`,
     `Viewer`, `Auditor`, `StackOperator`, `NodeOperator`, and the administrators' own in `roles`), and permissions
     (`permissions`: a role to a user, a group or a built-in group, on a path and everything under it). Paths and
     privileges are listed in docs/permissions.md. Every route's rule is Public, Session or a privilege on a path
@@ -521,7 +530,7 @@ pointer to what replaced it.
     anything. A stack's path is its number (`/stacks/105`, given by the managers from 100 and never again), so a
     permission never reaches a stack made later under the same name; a stack or node removed takes its
     permissions with it. Reasons and rules:
-    - **A deny wins** wherever it is (owner's choice, unlike Proxmox, where the nearer path wins): "an
+    - **A deny wins** wherever it is (owner's choice, not the nearer path): "an
       administrator who may not touch the network" is Administrators plus a deny, without a role of everything else.
     - **Root is its own privilege** (owner's wish): a shell, a node command, an upgrade, a join token, a backup,
       Ceph's setup, access and sign-in providers each have theirs. Deploying is not root, because the managers

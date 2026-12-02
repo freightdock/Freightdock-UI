@@ -1015,7 +1015,7 @@ pub(crate) mod tests {
         use crate::signin::teams::{TeamRule, TeamSync};
         let (app, nonce, _, _) = with_local_ola(json!(["freightdock-read", "team-blue", "devs"]), true).await;
         let mut p = providers::load(&app).await.unwrap().remove(0);
-        p.teams = TeamSync { enabled: true, create_missing: true, rules: vec![TeamRule { group: "devs".into(), team: "Developers".into() }, TeamRule { group: "/^team-(.+)$/".into(), team: "Team $1".into() }] };
+        p.teams = TeamSync { enabled: true, create_missing: true, rules: vec![TeamRule { group: "devs".into(), team: "Developers".into() }, TeamRule { group: "/^team-(.+)$/".into(), team: "Team $1".into() }], ..Default::default() };
         keep(&app, p).await;
         let (to, bound) = start(&app, "/api/auth/oidc/login").await;
         let (s, h) = come_back(&app, &nonce, &to, Some(&bound)).await;
@@ -1024,6 +1024,34 @@ pub(crate) mod tests {
         assert_eq!(teams, ["Developers", "Team blue"]);
         let detail: String = app.db.call(|c| Ok(c.query_row("SELECT detail FROM auth_log WHERE event = 'teams.sync'", [], |r| r.get(0))?)).await.unwrap();
         assert_eq!(detail, "joined Developers, Team blue; made Developers, Team blue");
+    }
+
+    #[tokio::test]
+    async fn by_name_a_provider_s_group_named_as_a_freightdock_group_gives_its_permissions() {
+        use crate::signin::teams::TeamSync;
+        let (app, nonce, _, _) = with_local_ola(json!(["freightdock-read", "FreightdockGlobalReader", "elsewhere"]), false).await;
+        app.db
+            .call(|c| {
+                Ok(c.execute_batch(
+                    "INSERT INTO teams (id, name, created_at) VALUES (7, 'freightdockGlobalReader', 0);
+                     INSERT INTO permissions (path, role, team_id, created_at) VALUES ('/', 'Auditor', 7, 0);
+                     DELETE FROM permissions WHERE builtin_group = 'users';",
+                )?)
+            })
+            .await
+            .unwrap();
+        let mut p = providers::load(&app).await.unwrap().remove(0);
+        p.teams = TeamSync { enabled: true, by_name: true, ..Default::default() };
+        keep(&app, p).await;
+        let (to, bound) = start(&app, "/api/auth/oidc/login").await;
+        let (s, h) = come_back(&app, &nonce, &to, Some(&bound)).await;
+        assert!(s.is_redirection() && session_set(&h).is_some(), "{h:?}");
+        let teams: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT t.name FROM team_members m JOIN teams t ON t.id = m.team_id")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
+        assert_eq!(teams, ["freightdockGlobalReader"], "no group made for the others");
+        let user = app.db.call(|c| Ok(c.query_row("SELECT id, name, role FROM users WHERE oidc_sub IS NOT NULL", [], |r| Ok(crate::auth::User { id: r.get(0)?, name: r.get(1)?, role: r.get(2)?, token: None }))?)).await.unwrap();
+        assert_eq!(user.role, "user");
+        let perms = app.db.call(move |c| Ok(crate::access::perm::load(c, &user)?)).await.unwrap();
+        assert!(perms.has("Logs.Audit", "/logs") && !perms.has("Stack.Operate", "/stacks/105"), "reads everything, changes nothing");
     }
 
     #[tokio::test]

@@ -1,10 +1,10 @@
-# Users, teams and roles
+# Users, groups and roles
 
 ## Administrators and users
 
 Everybody is an **Administrator** or a **user**, and that puts them in a built-in group: Administrators may do
-everything, Users read the cluster. What anybody else may do, more or less, is given with **permissions**, as in
-Proxmox: a role (a set of privileges) on a path, to a person or a group, or denied there. See
+everything, Users read the cluster. What anybody else may do, more or less, is given with **permissions**: a role
+(a set of privileges) on a path, to a person or a group, or denied there. See
 [permissions.md](permissions.md) for every privilege, path and built-in role, with examples.
 
 **Users** (administrators): make a local user with a name and a password (at least 12 characters), set the role, rename,
@@ -18,14 +18,14 @@ tokens are revoked.
 People who sign in through single sign-on or a directory are users too ([sso.md](sso.md)); they have no password here,
 and their provider's groups can make them Administrators.
 
-## Teams
+## Groups
 
-**Users**, the teams part: make a team, name its members. A person sees the names of the teams they are in. A sign-in
-provider can put people in teams from its groups ([sso.md](sso.md)).
+On the **Permissions** page, **Groups**: make a group, name its members, and give it permissions there; every member
+has them. Besides the built-in Administrators and Users, the groups are yours. A person sees the names of the groups
+they are in. (The code and API call them teams: `/api/teams`.)
 
-A team is a group for permissions: give it a role on a path on the **Permissions** page, and every member has it. A
-sign-in provider's groups can put people in teams at every sign-in, so membership is kept in the provider
-([sso.md](sso.md)).
+A sign-in provider can put people in groups at every sign-in: in each group named as one of their provider's groups,
+or by its rules, and out again when they leave the provider's group ([sso.md](sso.md)). A member put in by hand stays.
 
 ## API tokens
 

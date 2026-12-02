@@ -1,6 +1,6 @@
 // Settings' sign-in part, for administrators: the sign-in providers (OpenID Connect, with presets for Google and
 // Microsoft Entra ID; GitHub; LDAP and Active Directory), each its own button or a directory behind the password form,
-// with who may come in, as what, and into which teams; and whether every sign-in with a password needs a second factor.
+// with who may come in, as what, and into which groups; and whether every sign-in with a password needs a second factor.
 // The local sign-in always stays ("SSO" 4). Secrets are typed in and never shown again ("Secrets" 1).
 
 import { h, icon } from '../dom.js';
@@ -50,7 +50,7 @@ function howto(p, id) {
 function editor(start, isNew, after) {
   const p = structuredClone(start);
   p.ldap = p.ldap || {};
-  p.teams = p.teams || { enabled: false, create_missing: false, rules: [] };
+  p.teams = p.teams || { enabled: false, by_name: false, create_missing: false, rules: [] };
   const f = {};
   const field = (key, label, value, opts = {}) => {
     f[key] = formField({ id: `p-${key}`, label, ...opts });
@@ -114,8 +114,9 @@ function editor(start, isNew, after) {
     ldap ? null : field('allowed_domains', t('pages.signin_settings.domains'), (p.allowed_domains || []).join(', '), { help: t('pages.signin_settings.domains_help') }),
     sw('link', t('pages.signin_settings.link'), t('pages.signin_settings.link_help'), p.link_by_name !== false, (v) => { p.link_by_name = v; }),
     sw('teams-on', t('pages.signin_settings.teams_on'), t('pages.signin_settings.teams_on_help'), p.teams.enabled, (v) => { p.teams.enabled = v; }),
-    sw('teams-make', t('pages.signin_settings.teams_make'), t('pages.signin_settings.teams_make_help'), p.teams.create_missing, (v) => { p.teams.create_missing = v; }),
-    area('teams', t('pages.signin_settings.team_rules'), (p.teams.rules || []).map((r) => `${r.group} -> ${r.team}`).join('\n'), { rows: 3, placeholder: 'devs -> Developers\n/^team-(.+)$/ -> Team $1', help: t('pages.signin_settings.team_rules_help') }));
+    sw('teams-by-name', t('pages.signin_settings.teams_by_name'), t('pages.signin_settings.teams_by_name_help'), p.teams.by_name, (v) => { p.teams.by_name = v; }),
+    area('teams', t('pages.signin_settings.team_rules'), (p.teams.rules || []).map((r) => `${r.group} -> ${r.team}`).join('\n'), { rows: 3, placeholder: 'devs -> Developers\n/^team-(.+)$/ -> Team $1', help: t('pages.signin_settings.team_rules_help') }),
+    sw('teams-make', t('pages.signin_settings.teams_make'), t('pages.signin_settings.teams_make_help'), p.teams.create_missing, (v) => { p.teams.create_missing = v; }));
 
   // A test of the directory: the connection and the service account, and a person's groups, role and teams.
   const tested = h('div');

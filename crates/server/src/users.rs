@@ -293,15 +293,25 @@ async fn list_teams(State(app): State<App>, a: Authed) -> ApiResult<Json<Value>>
         .db
         .call(move |c| {
             let mut st = c.prepare(
-                "SELECT t.id, t.name, (SELECT group_concat(u.id || char(9) || u.name, char(10)) FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = t.id)
+                "SELECT t.id, t.name, (SELECT group_concat(u.id || char(9) || u.name || char(9) || COALESCE(m.synced_by, ''), char(10)) FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = t.id),
+                        (SELECT COUNT(*) FROM permissions p WHERE p.team_id = t.id)
                  FROM teams t WHERE ?1 OR t.id IN (SELECT team_id FROM team_members WHERE user_id = ?2) ORDER BY t.name COLLATE NOCASE",
             )?;
             let rows = st.query_map(params![admin, uid], |r| {
                 let members: Vec<Value> = r
                     .get::<_, Option<String>>(2)?
-                    .map(|t| t.split('\n').filter_map(|x| x.split_once('\t')).map(|(id, name)| json!({ "id": id.parse::<i64>().unwrap_or(0), "name": name })).collect())
+                    .map(|t| {
+                        t.split('\n')
+                            .filter_map(|x| {
+                                let mut f = x.splitn(3, '\t');
+                                let (id, name, by) = (f.next()?, f.next()?, f.next().unwrap_or(""));
+                                Some(json!({ "id": id.parse::<i64>().unwrap_or(0), "name": name, "synced_by": (!by.is_empty()).then_some(by) }))
+                            })
+                            .collect()
+                    })
                     .unwrap_or_default();
-                Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "members": if admin { json!(members) } else { Value::Null } }))
+                let (members, permissions) = if admin { (json!(members), json!(r.get::<_, i64>(3)?)) } else { (Value::Null, Value::Null) };
+                Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "members": members, "permissions": permissions }))
             })?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })
@@ -319,7 +329,7 @@ struct TeamFields {
 fn team_name(n: &str) -> ApiResult<String> {
     let n = n.trim();
     if n.is_empty() || n.chars().count() > 64 || n.chars().any(char::is_control) {
-        return Err(ApiError::bad("A team's name is 1 to 64 characters.").field("name"));
+        return Err(ApiError::bad("A group's name is 1 to 64 characters.").field("name"));
     }
     Ok(n.to_string())
 }
@@ -354,7 +364,7 @@ async fn create_team(State(app): State<App>, admin: Admin, Json(f): Json<TeamFie
             Ok(Some(id))
         })
         .await
-        .map_err(|e| unique(e, "team"))?
+        .map_err(|e| unique(e, "group"))?
         .ok_or_else(|| ApiError::bad("One of those members is not a user.").field("members"))?;
     log(&app, &admin.0, "team.create", name.clone(), f.members.map(|m| format!("{} members", m.len()))).await;
     Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name }))))
@@ -367,7 +377,7 @@ async fn update_team(State(app): State<App>, admin: Admin, Path(id): Path<i64>, 
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let Some(old) = tx.query_row("SELECT name FROM teams WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()? else { return Ok(Err(ApiError::not_found("team"))) };
+            let Some(old) = tx.query_row("SELECT name FROM teams WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()? else { return Ok(Err(ApiError::not_found("group"))) };
             if let Some(n) = &n {
                 tx.execute("UPDATE teams SET name = ?1 WHERE id = ?2", params![n, id])?;
             }
@@ -383,7 +393,7 @@ async fn update_team(State(app): State<App>, admin: Admin, Path(id): Path<i64>, 
             Ok(Ok(old))
         })
         .await
-        .map_err(|e| unique(e, "team"))?;
+        .map_err(|e| unique(e, "group"))?;
     let old = r?;
     let detail = [name.map(|n| format!("name {n}")), f.members.map(|m| format!("{} members", m.len()))].into_iter().flatten().collect::<Vec<_>>().join(", ");
     log(&app, &admin.0, "team.update", old, (!detail.is_empty()).then_some(detail)).await;
@@ -396,7 +406,7 @@ async fn remove_team(State(app): State<App>, admin: Admin, Path(id): Path<i64>) 
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let Some(name) = tx.query_row("SELECT name FROM teams WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()? else { return Ok(Err(ApiError::not_found("team"))) };
+            let Some(name) = tx.query_row("SELECT name FROM teams WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional()? else { return Ok(Err(ApiError::not_found("group"))) };
             tx.execute("DELETE FROM teams WHERE id = ?1", [id])?;
             if !crate::access::admin::someone_manages_access(&tx)? {
                 return Ok(Err(ApiError::conflict(crate::access::admin::LOCKED_OUT)));
@@ -552,6 +562,20 @@ mod tests {
         assert_eq!(s, StatusCode::NO_CONTENT);
         let (_, teams) = w.as_("nobody", "GET", "/api/teams", None).await;
         assert_eq!(teams, json!([]), "the team is gone");
+    }
+
+    #[tokio::test]
+    async fn a_group_shows_who_a_provider_put_in_it_and_how_many_permissions_it_has() {
+        let w = World::new().await;
+        let nobody = w.people.iter().position(|p| p.0 == "nobody").unwrap() as i64 + 10;
+        let (_, b) = w.as_("admin", "POST", "/api/teams", Some(json!({ "name": "freightdockGlobalReader", "members": [] }))).await;
+        let team = b["id"].as_i64().unwrap();
+        w.app.db.call(move |c| Ok(c.execute("INSERT INTO team_members (team_id, user_id, synced_by) VALUES (?1, ?2, 'authentik')", [team, nobody])?)).await.unwrap();
+        let (s, _) = w.as_("admin", "POST", "/api/permissions", Some(json!({ "path": "/", "role": "Auditor", "team_id": team }))).await;
+        assert_eq!(s, StatusCode::CREATED);
+        let (_, teams) = w.as_("admin", "GET", "/api/teams", None).await;
+        assert_eq!(teams[0]["members"][0]["synced_by"], "authentik", "{teams}");
+        assert_eq!(teams[0]["permissions"], 1, "{teams}");
     }
 
     #[tokio::test]

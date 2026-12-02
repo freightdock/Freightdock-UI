@@ -1,6 +1,6 @@
-// Permissions as Proxmox has them ("Access" 25, docs/permissions.md): roles (sets of privileges, built in or one's
-// own) given to a person, a group or a built-in group on a path, or denied there. The Permissions page holds them all;
-// a stack's or a node's page opens the same list for that path only. What a person may do is the server's to decide:
+// Permissions ("Access" 25, docs/permissions.md): roles (sets of privileges, built in or one's own) given to a person,
+// a group or a built-in group on a path, or denied there. The Permissions page holds them all, with the groups and the
+// roles; a stack's or a node's page opens the same list for that path only. What a person may do is the server's to decide:
 // these pages only offer it.
 
 import { h, mount } from './dom.js';
@@ -133,12 +133,78 @@ export function permissionsPage({ el, signal }) {
       card({ title: t('perms.permissions'), sub: t('perms.permissions_sub'), body: h('div', { class: 'stack' },
         permissionTable(ps.permissions || [], reload),
         manages() ? addForm({ users, teams, roles: pv.roles || [], done: reload }) : null) }),
+      card({ title: t('perms.groups_title'), sub: t('perms.groups_sub'),
+        actions: manages() ? button({ size: 'sm', onClick: () => groupDialog(null, users, reload) }, t('perms.group_new')) : null,
+        body: groupTable(teams, users, ps.permissions || [], reload) }),
       card({ title: t('perms.roles'), sub: t('perms.roles_sub'),
         actions: manages() ? button({ size: 'sm', onClick: () => roleDialog(null, pv.privileges || [], reload) }, t('perms.role_add')) : null,
         body: roleTable(pv.roles || [], pv.privileges || [], reload) }),
       card({ title: t('perms.effective'), sub: t('perms.effective_sub'), body: effective(users) })),
   });
 }
+
+// ---------------------------------------------------------------- groups
+
+/** The built-in groups, then one's own: who is in each (and which sign-in provider put them there), and how many
+ *  permissions each has. */
+function groupTable(teams, users, permissions, reload) {
+  const count = (g) => permissions.filter((p) => p.builtin_group === g).length;
+  const builtin = [
+    { builtin: 'admins', name: t('perms.builtin.admins'), members: t('perms.admins_members'), permissions: count('admins') },
+    { builtin: 'users', name: t('perms.builtin.users'), members: t('perms.everyone'), permissions: count('users') },
+  ];
+  const own = teams.map((g) => ({ ...g, members: g.members || [] }));
+  const member = (m) => h('span', { class: 'row nowrap', title: m.synced_by ? t('perms.from_provider', { provider: m.synced_by }) : null },
+    h('span', null, m.name), m.synced_by ? status({ tone: 'info', line: true }, t('perms.by_provider', { provider: m.synced_by })) : null);
+  return h('div', { class: 'stack' }, table({
+    rows: [...builtin, ...own], dense: true, filter: false, label: t('perms.groups_title'), empty: [t('perms.no_groups'), t('perms.no_groups_text')],
+    columns: [
+      { label: t('common.name'), cell: (g) => h('span', { class: g.builtin ? null : 'mono' }, g.name), sort: (g) => (g.builtin ? '' : g.name) },
+      { label: t('perms.members'), cell: (g) => (typeof g.members === 'string' ? h('span', { class: 'sub' }, g.members)
+        : g.members.length ? h('div', { class: 'row wrap' }, g.members.map(member)) : h('span', { class: 'faint' }, t('perms.no_members'))) },
+      { label: t('perms.group_perms'), cell: (g) => String(g.permissions ?? ''), sort: (g) => g.permissions || 0 },
+      manages() ? { label: '', nosort: true, cell: (g) => (g.builtin ? '' : h('div', { class: 'row row--end nowrap' },
+        button({ size: 'sm', onClick: () => groupDialog(g, users, reload) }, t('common.edit')),
+        button({ size: 'sm', variant: 'danger', onClick: () => removeGroup(g, reload) }, t('common.remove')))) } : null,
+    ].filter(Boolean),
+  }), own.length ? null : h('p', { class: 'sub' }, t('perms.no_groups_text')), h('p', { class: 'sub' }, t('perms.group_note')));
+}
+
+/** Makes a group (`g` null) or changes its name and members; a member a provider put in is marked. */
+function groupDialog(g, users, reload) {
+  const name = h('input', { class: 'fui-field__input mono', id: 'group-name', value: g ? g.name : '', autocomplete: 'off', placeholder: 'FreightdockGlobalReader' });
+  const had = new Map((g ? g.members : []).map((m) => [m.id, m]));
+  const boxes = users.filter((u) => !u.disabled || had.has(u.id)).map((u) => ({ id: u.id, box: h('input', { type: 'checkbox', id: `group-m-${u.id}`, checked: had.has(u.id) }), u }));
+  const said = h('p', { class: 'sub', 'aria-live': 'polite' });
+  const save = button({ variant: 'primary', type: 'submit' }, g ? t('common.save') : t('perms.group_new'));
+  const form = h('form', { class: 'stack', novalidate: true },
+    field('group-name', t('common.name'), name),
+    h('fieldset', { class: 'stack' }, h('legend', { class: 'fui-field__label' }, t('perms.members')),
+      boxes.map((b) => {
+        const by = had.get(b.id) && had.get(b.id).synced_by;
+        return h('label', { class: 'row', htmlFor: `group-m-${b.id}` }, b.box, h('span', null, b.u.name), by ? status({ tone: 'info', line: true, title: t('perms.from_provider', { provider: by }) }, t('perms.by_provider', { provider: by })) : null);
+      })),
+    h('div', { class: 'row' }, save), said);
+  const m = openModal({ title: g ? t('perms.group_edit', { name: g.name }) : t('perms.group_new_title'), body: form, initialFocus: name });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = { name: name.value.trim(), members: boxes.filter((b) => b.box.checked).map((b) => b.id) };
+    save.disabled = true;
+    said.textContent = '';
+    try {
+      if (g) await put(`/api/teams/${g.id}`, body); else await post('/api/teams', body);
+      m.close();
+      reload();
+    } catch (x) { said.textContent = x.message; } finally { save.disabled = false; }
+  });
+}
+
+async function removeGroup(g, reload) {
+  if (!(await confirm({ title: t('perms.group_remove_title', { name: g.name }), body: t('perms.group_remove_body') }))) return;
+  try { await del(`/api/teams/${g.id}`); reload(); } catch (e) { toast({ text: e.message, tone: 'critical' }); }
+}
+
+// ---------------------------------------------------------------- roles
 
 function roleTable(roles, privileges, reload) {
   const root = new Set(privileges.filter((p) => p.root).map((p) => p.name));

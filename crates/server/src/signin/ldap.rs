@@ -439,7 +439,12 @@ pub async fn test(State(app): State<App>, _: Admin, Path(id): Path<String>, Json
             None => out["user"] = Value::Null,
             Some(f) => {
                 let role = providers::role_for(&f.groups, &p);
-                let teams = if p.teams.enabled { super::teams::wanted(&f.groups, &p.teams) } else { vec![] };
+                let teams = if p.teams.enabled {
+                    let (groups, sync) = (f.groups.clone(), p.teams.clone());
+                    app.db.call(move |c| Ok(super::teams::all_wanted(c, &groups, &sync)?)).await?
+                } else {
+                    vec![]
+                };
                 let password = if t.password.is_empty() { Value::Null } else { json!(password_ok(&mut ldap, &f.dn, &t.password).await.map_err(|e| fail("Checking the password", e))?) };
                 out["user"] = json!({ "dn": f.dn, "name": f.name, "email": f.email, "id": f.id, "groups": f.groups, "role": role, "teams": teams, "password_ok": password });
             }

@@ -60,7 +60,7 @@ async fn an_administrator_s_routes_refuse_the_rest_and_a_session_s_take_anybody_
     assert_eq!(call(&w.app, anon).await.0, StatusCode::UNAUTHORIZED);
 }
 
-// Permissions as Proxmox has them ("Access" 25, docs/permissions.md).
+// Permissions ("Access" 25, docs/permissions.md).
 
 use serde_json::json;
 

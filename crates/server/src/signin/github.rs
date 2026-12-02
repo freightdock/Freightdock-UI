@@ -207,7 +207,7 @@ pub(crate) mod tests {
         use super::super::teams::{TeamRule, TeamSync};
         let app = app();
         let base = mock_github().await;
-        let teams = TeamSync { enabled: true, create_missing: true, rules: vec![TeamRule { group: "/^freightdock-org/(.+)$/".into(), team: "GitHub $1".into() }] };
+        let teams = TeamSync { enabled: true, create_missing: true, rules: vec![TeamRule { group: "/^freightdock-org/(.+)$/".into(), team: "GitHub $1".into() }], ..Default::default() };
         crate::oidc::tests::keep(&app, Provider { teams, ..github(&app, &base) }).await;
         call(&app, back("good-code", &start(&app).await)).await;
         let teams: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT t.name FROM team_members m JOIN teams t ON t.id = m.team_id")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();

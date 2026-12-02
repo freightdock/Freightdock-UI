@@ -1,7 +1,7 @@
-// Users and teams, for administrators ("Access" 8): local users made with a password, their role, disabled or not,
-// a new password, renamed, removed, their two-factor reset; whether they sign in here, through SSO or a directory, and
-// when they last did; teams and who is
-// in them. Roles on environments are given from Environments, per host or per group.
+// Users, for administrators ("Access" 8): local users made with a password, their role, disabled or not, a new
+// password, renamed, removed, their two-factor reset; whether they sign in here, through SSO or a directory, and when
+// they last did; the groups they are in. The groups themselves, and what anybody may do, are on Permissions
+// ("Access" 25).
 
 import { h, ago, when } from '../dom.js';
 import { get, post, put, del } from '../api.js';
@@ -108,46 +108,7 @@ function usersCard(signal) {
   return { reload, el: card({ title: t('nav.users'), sub: t('pages.users.users_sub'), actions: button({ size: 'sm', variant: 'primary', onClick: () => userDialog(null, reload) }, icon('plus', 14), t('pages.users.new_user')), body: slot }) };
 }
 
-function teamDialog(team, users, after) {
-  const fields = { name: formField({ id: 't-name', label: t('common.name'), autocomplete: 'off' }) };
-  fields.name.input.value = team ? team.name : '';
-  const now = new Set((team ? team.members : []).map((m) => m.id));
-  const boxes = users.map((u) => ({ id: u.id, box: h('input', { type: 'checkbox', id: `t-m-${u.id}`, checked: now.has(u.id) }), label: u.name }));
-  const extra = h('fieldset', { class: 'stack' }, h('legend', { class: 'fui-field__label' }, t('pages.users.members')),
-    ...boxes.map((b) => h('label', { class: 'row', for: `t-m-${b.id}` }, b.box, h('span', null, b.label))));
-  formDialog({ title: team ? t('routes.edit', { name: team.name }) : t('pages.users.new_team_title'), fields, extra, submit: async () => {
-    const body = { name: fields.name.input.value, members: boxes.filter((b) => b.box.checked).map((b) => b.id) };
-    if (team) await put(`/api/teams/${team.id}`, body); else await post('/api/teams', body);
-    toast({ text: t('common.saved'), tone: 'good' });
-    after();
-  } });
-}
-
-function teamsCard(signal) {
-  const slot = h('div');
-  const reload = loadInto(slot, {
-    signal,
-    load: (s) => Promise.all([get('/api/teams', { signal: s }), get('/api/users', { signal: s })]),
-    draw: ([list, people], again) => table({
-      rows: list, filter: false, empty: [t('pages.users.no_teams'), t('pages.users.no_teams_text')],
-      columns: [
-        { label: t('common.name'), cell: (team) => team.name },
-        { label: t('pages.users.members'), cell: (team) => h('span', { class: 'truncate' }, (team.members || []).map((m) => m.name).join(', ') || t('pages.registries.nobody')), sort: (team) => (team.members || []).length },
-        { label: '', nosort: true, cell: (team) => h('div', { class: 'cell-actions' },
-          button({ variant: 'icon', size: 'sm', 'aria-label': t('routes.edit', { name: team.name }), onClick: () => teamDialog(team, people, again) }, icon('pencil', 14)),
-          button({ variant: 'icon', size: 'sm', 'aria-label': t('common.remove_label', { name: team.name }), onClick: async () => {
-            if (!(await confirm({ title: t('common.remove_name', { name: team.name }), body: t('pages.users.remove_team_body') }))) return;
-            try { await del(`/api/teams/${team.id}`); toast({ text: t('common.removed'), tone: 'good' }); again(); } catch (e) { toast({ text: e.message, tone: 'critical' }); }
-          } }, icon('trash', 14))) },
-      ],
-    }),
-  });
-  const make = button({ size: 'sm', variant: 'primary', onClick: async () => teamDialog(null, await get('/api/users'), reload) }, icon('plus', 14), t('pages.users.new_team'));
-  return card({ title: t('grants.teams'), sub: t('pages.users.teams_sub'), actions: make, body: slot });
-}
-
 export function usersPage({ el, signal }) {
   const users = usersCard(signal);
-  const teams = teamsCard(signal);
-  el.append(pageHeader(t('nav.users'), t('pages.users.sub')), h('div', { class: 'stack' }, users.el, teams));
+  el.append(pageHeader(t('nav.users'), t('pages.users.sub')), h('div', { class: 'stack' }, users.el));
 }

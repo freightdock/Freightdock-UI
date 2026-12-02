@@ -141,7 +141,9 @@ pub fn domain_allowed(email: Option<&str>, verified: bool, domains: &[String]) -
 /// The presets the settings page offers, filled in as far as a provider of that kind goes.
 pub fn presets() -> Vec<Provider> {
     let none = || Vec::<String>::new();
-    vec![
+    // A new provider puts people in the groups named as theirs ("SSO" 17); one kept from before keeps what it had.
+    let by_name = super::teams::TeamSync { enabled: true, by_name: true, ..Default::default() };
+    let list = vec![
         Provider { preset: String::new(), label: "SSO".into(), ..Default::default() },
         Provider {
             preset: "google".into(),
@@ -179,7 +181,8 @@ pub fn presets() -> Vec<Provider> {
         },
         Provider { kind: Kind::Ldap, preset: "ldap".into(), label: "LDAP".into(), scopes: String::new(), username_claim: String::new(), groups_claim: String::new(), admin_groups: none(), user_groups: none(), ldap: super::ldap::Settings::openldap(), ..Default::default() },
         Provider { kind: Kind::Ldap, preset: "ad".into(), label: "Active Directory".into(), scopes: String::new(), username_claim: String::new(), groups_claim: String::new(), admin_groups: none(), user_groups: none(), ldap: super::ldap::Settings::active_directory(), ..Default::default() },
-    ]
+    ];
+    list.into_iter().map(|p| Provider { teams: by_name.clone(), ..p }).collect()
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -419,6 +422,13 @@ mod tests {
         assert!(check(&fill(Provider { user_groups: g(&["my-org"]), ..gh })).is_ok());
         assert_eq!(check(&fill(ms.clone())).unwrap_err().field, Some("issuer"), "the tenant must be filled in");
         assert!(check(&fill(Provider { issuer: "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0".into(), ..ms })).is_ok(), "a tenant lets in only its own");
+    }
+
+    #[test]
+    fn a_new_provider_puts_people_in_the_groups_named_as_theirs() {
+        for p in presets() {
+            assert!(p.teams.enabled && p.teams.by_name && !p.teams.create_missing && p.teams.rules.is_empty(), "{}", p.preset);
+        }
     }
 
     #[tokio::test]

@@ -79,9 +79,14 @@ pub async fn admit(app: &App, p: &Provider, who: Identity, peer: &Peer, method: 
         tracing::warn!("{}'s picture could not be kept: {e:#}", user.name);
     }
     if p.teams.enabled {
-        let wanted = teams::wanted(&groups, &p.teams);
-        let (uid, pid, make) = (user.id, p.id.clone(), p.teams.create_missing);
-        let change = app.db.call(move |c| teams::apply(c, uid, &pid, &wanted, make)).await?;
+        let (uid, pid, sync) = (user.id, p.id.clone(), p.teams.clone());
+        let change = app
+            .db
+            .call(move |c| {
+                let wanted = teams::all_wanted(c, &groups, &sync)?;
+                teams::apply(c, uid, &pid, &wanted, sync.create_missing)
+            })
+            .await?;
         if !change.is_empty() {
             crate::authlog::record(&app.db, event("teams.sync", method, true, Some(&user), None, peer, Some(change.to_string()))).await;
         }

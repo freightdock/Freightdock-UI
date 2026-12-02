@@ -1,6 +1,6 @@
 # Permissions
 
-Freightdock's permissions work as Proxmox's do: **privileges** are the smallest rights, a **role** is a set of
+Freightdock's permissions are built from three things: **privileges** are the smallest rights, a **role** is a set of
 privileges, and a **permission** gives a role to a user or a group **on a path**. A permission on a path holds for
 everything under it (`/stacks` covers `/stacks/105`).
 
@@ -18,7 +18,7 @@ may not touch the network" is the Administrators' role plus a deny of networking
 | `/logs` | the activity log and the auth log |
 | `/cluster` | the managers, the cluster's name and settings, fencing, releases and upgrades, backups, join tokens |
 | `/nodes`, `/nodes/{node id}` | the nodes, or one |
-| `/stacks`, `/stacks/{stack id}` | the stacks, or one, by its number (from 100, as a Proxmox VM's) |
+| `/stacks`, `/stacks/{stack id}` | the stacks, or one, by its number (from 100) |
 | `/network` | the floating address pool and the traffic map |
 | `/storage`, `/storage/{name}` | the cluster's storage, or one storage; Ceph's setup is on `/storage` |
 | `/integrations/registries` | registry logins |
@@ -129,9 +129,9 @@ There are two built-in groups: **Administrators** (the users whose role is Admin
 and **Users** (everybody) have `Viewer` on `/`. The Administrators' permission cannot be removed. The Users'
 can: then a user sees only what a permission gives them.
 
-Every other group is yours: make it by hand, or let a sign-in provider make it and put people in it from their
-groups at every sign-in ([sso.md](sso.md)). A provider's group rule `/^Freightdock(.+)$/` to `Freightdock$1` keeps the
-names the same on both sides.
+Every other group is yours: make it on the Permissions page and give it permissions. Put people in it by hand, or
+let a sign-in provider do it at every sign-in: a person is in each group named as one of their provider's groups,
+case ignored ([sso.md](sso.md)).
 
 ## Examples
 

@@ -49,7 +49,7 @@ crates/server/             the `freightdock` binary
   src/signin/github.rs     GitHub: the code swapped, /user, /user/emails, /user/orgs and /user/teams
   src/signin/ldap.rs       LDAP and Active Directory: filter escaping, connect (LDAPS, StartTLS, a CA), bind, find,
                            groups, the password form's second try, the Settings test
-  src/signin/teams.rs      teams from groups: rules (a name or /regex/), wanted(), apply() with synced_by
+  src/signin/teams.rs      groups (teams) from a provider's groups: by name (named()), rules (a name or /regex/), wanted(), all_wanted(), apply() with synced_by
   src/signin/totp.rs       TOTP: RFC 6238, base32, recovery codes, sign-in tickets and the code step, Account's
                            routes, an administrator's reset, the `two_factor` setting
   src/secret.rs            Sealer: XChaCha20-Poly1305 under <data>/secret.key
@@ -78,7 +78,7 @@ web/
                            through its worker: "Cluster" 25), integrations (shares,
                            Ceph (ceph: its setup and the dialog, "Cluster" 34), fencing provider, private registries, notifications, timings, backups, each manager's own
                            settings: "Cluster" 23, 24, 26, 27), users
-                           (users and teams), activity, signins (the auth log), settings (appearance, then
+                           (users), activity, signins (the auth log), settings (appearance, then
                            signin-settings: providers and two-factor), account, changelog, setup, login, auth (the
                            cards both share), two-factor (the QR code and key, recovery codes), notfound
   assets/js/components/    Freightdock's own, FinUI's contract with an fd- prefix: code-editor (CodeMirror: YAML,
@@ -220,8 +220,8 @@ anybody signed in reaches, whose rows may be held to a privilege each.
 | `POST /api/me/totp`, `POST /api/me/totp/confirm` | session, not a token | a new seed `{secret, uri}`; `{code}` turns it on and answers the `recovery_codes`, once |
 | `POST /api/me/totp/off`, `POST /api/me/totp/recovery` | session, not a token | `{code}`: off (not while required); ten new recovery codes |
 | `DELETE /api/users/{id}/totp` | admin | their second factor reset |
-| `GET /api/teams` | session | an administrator: every team with `members`; anybody else: the teams they are in |
-| `POST /api/teams`, `PUT/DELETE /api/teams/{id}` | admin | `{name, members: [user ids]}` (members given is the whole list) |
+| `GET /api/teams` | session | the groups (teams in the code). With Access.Audit on /access: every group, its `members` (each with `synced_by`, the provider that put them there, or null) and how many `permissions` it has; anybody else: the groups they are in |
+| `POST /api/teams`, `PUT/DELETE /api/teams/{id}` | Access.Modify on /access | `{name, members: [user ids]}` (members given is the whole list); removing a group removes its permissions |
 | `GET /api/changelog` | session | the patch notes and the version running |
 | `GET /api/tls/ca.pem` | anyone | the CA that signed Freightdock's own certificate (`freightdock-ca.pem`); 404 with a certificate of one's own or plain HTTP |
 

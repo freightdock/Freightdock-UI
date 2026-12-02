@@ -471,7 +471,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX idx_cluster_grants ON cluster_grants(kind, target, coalesce(user_id, 0), coalesce(team_id, 0));
     CREATE INDEX idx_cluster_grants_user ON cluster_grants(user_id);
     "#,
-    // 26: permissions as Proxmox has them ("Access" 25): roles of one's own, and permissions that give a role (built
+    // 26: permissions ("Access" 25): roles of one's own, and permissions that give a role (built
     // in or one's own, by name) to a user, a group or a built-in group on a path, or deny it there. The two built-in
     // groups start with what they had: Administrators everything, Users a look at the cluster. A node's operators
     // move over now; a stack's, by name, once its number is known (`access::grants_moved`). A token may be narrowed

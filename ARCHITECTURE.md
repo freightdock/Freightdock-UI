@@ -104,7 +104,7 @@ went with it ("Access" 23).
 **Users and teams** (`users.rs`). `/api/users` and `/api/teams` are an Administrator's (anybody sees the teams they
 are in); `PUT /api/me/password` is anybody's own. The last administrator cannot be taken away and nobody takes
 themselves away; disabling or a new password ends the person's sessions, and a new password revokes their API tokens
-("Access" 22). Teams come from sign-in providers' groups too (`signin/teams.rs`).
+("Access" 22). Groups (teams in the code) come from sign-in providers' groups too, by name or by rule (`signin/teams.rs`, "SSO" 17).
 
 **API tokens** (`tokens.rs`). For programs: `fdk_` and 32 random bytes in hex, made in the Account page and shown once;
 `api_tokens` keeps the SHA-256 and the last four characters. `Authed` takes `Authorization: Bearer` before the cookie:
@@ -234,7 +234,7 @@ most once a minute, and the shell makes its menus again when that changes.
 
 **Permissions in the UI.** `state.can(privilege, path)` (the server's rules, from `/api/me`) decides whether a
 button is drawn; the server refuses the rest all the same. Roles and permissions are `/permissions`
-(`permissions.js`), and a stack's or node's Permissions button opens the same list for its path. Users and teams are `/users`, the activity log `/activity`, the auth log `/auth-log`, Settings (appearance,
+(`permissions.js`), and a stack's or node's Permissions button opens the same list for its path. Users are `/users` (groups are on `/permissions`), the activity log `/activity`, the auth log `/auth-log`, Settings (appearance,
 sign-in providers, two-factor) `/settings`. Account has the person's own password, two-factor, the link to a provider,
 API tokens and the CA to trust.
 

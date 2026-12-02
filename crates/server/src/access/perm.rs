@@ -1,4 +1,4 @@
-//! Permissions as Proxmox has them ("Access" 25, docs/permissions.md): privileges, roles (sets of privileges), and
+//! Permissions ("Access" 25, docs/permissions.md): privileges, roles (sets of privileges), and
 //! permissions that give a role to a user or a group on a path, for that path and everything under it. A permission
 //! can deny instead: a denied privilege is gone on its path and under it, whatever allows it elsewhere.
 //!

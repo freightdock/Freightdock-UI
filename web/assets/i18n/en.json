@@ -323,7 +323,7 @@
   },
   "grants": {
     "people": "People",
-    "teams": "Teams"
+    "teams": "Groups"
   },
   "common": {
     "administrator": "Administrator",
@@ -475,7 +475,7 @@
       "reset": "Reset",
       "reset_totp_body": "Their authenticator and recovery codes stop working. They sign in with the password alone, or set up a new authenticator at their next sign-in if two-factor is required.",
       "totp_reset": "Two-factor reset.",
-      "remove_body": "Their sessions, API tokens, roles and team places go with them.",
+      "remove_body": "Their sessions, API tokens, roles and group places go with them.",
       "filter": "Filter users",
       "nobody": "Nobody",
       "directory": "Directory",
@@ -486,17 +486,10 @@
       "reset_totp": "Reset two-factor",
       "enable": "Enable",
       "disable": "Disable",
-      "users_sub": "Who may sign in. An administrator changes the cluster; a user reads it.",
+      "users_sub": "Who may sign in. An administrator may do everything; what a user may do is on Permissions.",
       "new_user": "New user",
-      "members": "Members",
-      "new_team_title": "A new team",
-      "no_teams": "No teams",
-      "no_teams_text": "Put people who belong together in a team; a sign-in provider can fill teams from its groups.",
-      "remove_team_body": "Its members stay; only the team goes.",
-      "new_team": "New team",
-      "teams_sub": "Groups of people.",
-      "sub": "Who may sign in, and the teams they are in.",
-      "reads_the_cluster": "A user: reads the cluster"
+      "sub": "Who may sign in, and the groups they are in.",
+      "reads_the_cluster": "User"
     },
     "activity": {
       "empty": "Nothing yet",
@@ -734,12 +727,14 @@
       "domains_help": "When any: only a person whose verified e-mail address is at one of these comes in.",
       "link": "Sign in to the local account with the same name",
       "link_help": "A person’s first sign-in lands in the local account of their name, if no one is linked to it yet. Off if people choose their own names there.",
-      "teams_on": "Teams from groups",
-      "teams_on_help": "At every sign-in, put people in the teams their groups map to, and out of the ones this provider put them in that they no longer map to. Teams given by hand stay.",
-      "teams_make": "Make teams that are not there",
-      "teams_make_help": "Otherwise a rule waits until an administrator makes its team.",
-      "team_rules": "Team rules",
-      "team_rules_help": "One a line: a group, -> and a team. A group between slashes is a regular expression whose captures the team may use ($1).",
+      "teams_on": "Groups from the provider",
+      "teams_on_help": "At every sign-in, put people in the Freightdock groups their provider's groups map to, and out of the ones this provider put them in that they no longer map to. A group given by hand stays.",
+      "teams_make": "Make the groups a rule names",
+      "teams_make_help": "Otherwise a rule waits until an administrator makes its group.",
+      "teams_by_name": "Groups by name",
+      "teams_by_name_help": "A group of theirs named as a Freightdock group (case ignored) puts them in it, so the group's permissions are theirs. Make the group on Permissions first: none is made.",
+      "team_rules": "Group rules",
+      "team_rules_help": "For names that differ, one a line: the provider's group, -> and a Freightdock group. A group between slashes is a regular expression whose captures the name may use ($1).",
       "test_user": "Test a user",
       "test_user_help": "A name to look up; with a password, it is checked too.",
       "their_password": "Their password",
@@ -1890,7 +1885,7 @@
   "perms": {
     "button": "Permissions",
     "title": "Permissions",
-    "sub": "Who may do what, as in Proxmox: a role (a set of privileges) given to a person or a group on a path, for everything under it. A deny takes the privilege away there, whatever else gives it.",
+    "sub": "Who may do what: a role (a set of privileges) given to a person or a group on a path, for everything under it. A deny takes the privilege away there, whatever else gives it.",
     "permissions": "Permissions",
     "permissions_sub": "Each gives a role on a path, or denies it there. / is everything; /stacks/105 is one stack, by its number.",
     "path": "Path",
@@ -1935,6 +1930,23 @@
     "choose_person": "Choose a person",
     "person": "Person",
     "nothing": "Nothing at all.",
-    "deny_wins": "A denied privilege is gone on its path and under it, whatever allows it."
+    "deny_wins": "A denied privilege is gone on its path and under it, whatever allows it.",
+    "groups_title": "Groups",
+    "groups_sub": "Give a group permissions, then put people in it: by hand, or from a sign-in provider's group of the same name. The built-in groups follow each person's role.",
+    "group_new": "New group",
+    "group_new_title": "A new group",
+    "group_edit": "Change {name}",
+    "group_remove_title": "Remove the group {name}?",
+    "group_remove_body": "Its members stay. The group and its permissions go.",
+    "members": "Members",
+    "group_perms": "Permissions",
+    "everyone": "everybody",
+    "no_members": "nobody",
+    "no_groups": "No groups of your own yet",
+    "no_groups_text": "Make one, give it permissions, and put people in it.",
+    "from_provider": "Put here by the sign-in provider {provider}: it takes them out again when their group goes.",
+    "by_provider": "from {provider}",
+    "admins_members": "every Administrator",
+    "group_note": "A sign-in provider with groups by name on puts people in a group named as one of their provider's groups, case ignored."
   }
 }

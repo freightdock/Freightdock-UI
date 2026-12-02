@@ -323,7 +323,7 @@
   },
   "grants": {
     "people": "Personer",
-    "teams": "Team"
+    "teams": "Grupper"
   },
   "common": {
     "administrator": "Administrator",
@@ -475,7 +475,7 @@
       "reset": "Tilbakestill",
       "reset_totp_body": "Autentiseringsappen og gjenopprettingskodene deres slutter å virke. De logger inn med bare passordet, eller setter opp en ny autentiseringsapp ved neste innlogging hvis totrinnsbekreftelse kreves.",
       "totp_reset": "Totrinnsbekreftelsen er tilbakestilt.",
-      "remove_body": "Øktene, API-tokenene, rollene og teamplassene deres forsvinner sammen med dem.",
+      "remove_body": "Øktene, API-tokenene, rollene og gruppeplassene deres forsvinner sammen med dem.",
       "filter": "Filtrer brukere",
       "nobody": "Ingen",
       "directory": "Katalog",
@@ -486,17 +486,10 @@
       "reset_totp": "Tilbakestill totrinnsbekreftelse",
       "enable": "Aktiver",
       "disable": "Deaktiver",
-      "users_sub": "Hvem som kan logge inn. En administrator endrer klyngen; en bruker leser den.",
+      "users_sub": "Hvem som kan logge inn. En administrator kan gjøre alt; hva en bruker kan gjøre står under Tillatelser.",
       "new_user": "Ny bruker",
-      "members": "Medlemmer",
-      "new_team_title": "Et nytt team",
-      "no_teams": "Ingen team",
-      "no_teams_text": "Sett folk som hører sammen i et team; en innloggingstilbyder kan fylle team fra gruppene sine.",
-      "remove_team_body": "Medlemmene blir; bare teamet forsvinner.",
-      "new_team": "Nytt team",
-      "teams_sub": "Grupper av folk.",
-      "sub": "Hvem som kan logge inn, og teamene de er med i.",
-      "reads_the_cluster": "Bruker: leser klyngen"
+      "sub": "Hvem som kan logge inn, og gruppene de er med i.",
+      "reads_the_cluster": "Bruker"
     },
     "activity": {
       "empty": "Ingenting ennå",
@@ -734,12 +727,14 @@
       "domains_help": "Når det er noen: bare en person med bekreftet e-postadresse på et av disse kommer inn.",
       "link": "Logg inn på den lokale kontoen med samme navn",
       "link_help": "En persons første innlogging havner i den lokale kontoen med samme navn, hvis ingen er koblet til den ennå. Av hvis folk velger sine egne navn der.",
-      "teams_on": "Team fra grupper",
-      "teams_on_help": "Ved hver innlogging, sett folk i teamene gruppene deres peker til, og ta dem ut av dem denne leverandøren satte dem i som de ikke lenger peker til. Team gitt for hånd blir værende.",
-      "teams_make": "Lag team som ikke finnes",
-      "teams_make_help": "Ellers venter en regel til en administrator lager teamet.",
-      "team_rules": "Teamregler",
-      "team_rules_help": "Én per linje: en gruppe, -> og et team. En gruppe mellom skråstreker er et regulært uttrykk, og teamet kan bruke det som fanges ($1).",
+      "teams_on": "Grupper fra tilbyderen",
+      "teams_on_help": "Ved hver innlogging, sett folk i Freightdock-gruppene som gruppene deres hos tilbyderen peker til, og ta dem ut av dem denne tilbyderen satte dem i som de ikke lenger peker til. En gruppe gitt for hånd blir værende.",
+      "teams_make": "Lag gruppene en regel nevner",
+      "teams_make_help": "Ellers venter en regel til en administrator lager gruppen.",
+      "teams_by_name": "Grupper etter navn",
+      "teams_by_name_help": "En gruppe de har som heter det samme som en Freightdock-gruppe (uten hensyn til store og små bokstaver) setter dem i den, så gruppens tillatelser blir deres. Lag gruppen under Tillatelser først: ingen lages.",
+      "team_rules": "Grupperegler",
+      "team_rules_help": "For navn som er ulike, én per linje: gruppen hos tilbyderen, -> og en Freightdock-gruppe. En gruppe mellom skråstreker er et regulært uttrykk, og navnet kan bruke det som fanges ($1).",
       "test_user": "Test en bruker",
       "test_user_help": "Et navn å slå opp; med et passord sjekkes det også.",
       "their_password": "Passordet deres",
@@ -1890,7 +1885,7 @@
   "perms": {
     "button": "Tillatelser",
     "title": "Tillatelser",
-    "sub": "Hvem som kan gjøre hva, som i Proxmox: en rolle (et sett privilegier) gitt til en person eller en gruppe på en sti, for alt under den. Et avslag tar privilegiet bort der, uansett hva annet som gir det.",
+    "sub": "Hvem som kan gjøre hva: en rolle (et sett privilegier) gitt til en person eller en gruppe på en sti, for alt under den. Et avslag tar privilegiet bort der, uansett hva annet som gir det.",
     "permissions": "Tillatelser",
     "permissions_sub": "Hver gir en rolle på en sti, eller avslår den der. / er alt; /stacks/105 er én stack, etter nummeret.",
     "path": "Sti",
@@ -1935,6 +1930,23 @@
     "choose_person": "Velg en person",
     "person": "Person",
     "nothing": "Ingenting.",
-    "deny_wins": "Et avslått privilegium er borte på stien og under den, uansett hva som tillater det."
+    "deny_wins": "Et avslått privilegium er borte på stien og under den, uansett hva som tillater det.",
+    "groups_title": "Grupper",
+    "groups_sub": "Gi en gruppe tillatelser, og sett folk i den: for hånd, eller fra en gruppe med samme navn hos en innloggingstilbyder. De innebygde gruppene følger rollen til hver person.",
+    "group_new": "Ny gruppe",
+    "group_new_title": "En ny gruppe",
+    "group_edit": "Endre {name}",
+    "group_remove_title": "Fjerne gruppen {name}?",
+    "group_remove_body": "Medlemmene blir. Gruppen og tillatelsene dens forsvinner.",
+    "members": "Medlemmer",
+    "group_perms": "Tillatelser",
+    "everyone": "alle",
+    "no_members": "ingen",
+    "no_groups": "Ingen egne grupper ennå",
+    "no_groups_text": "Lag en, gi den tillatelser, og sett folk i den.",
+    "from_provider": "Satt her av innloggingstilbyderen {provider}: den tar dem ut igjen når gruppen deres forsvinner.",
+    "by_provider": "fra {provider}",
+    "admins_members": "alle administratorer",
+    "group_note": "En innloggingstilbyder med grupper etter navn setter folk i en gruppe som heter det samme som en av gruppene deres hos tilbyderen, uten hensyn til store og små bokstaver."
   }
 }

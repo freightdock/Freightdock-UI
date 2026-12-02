@@ -1,5 +1,6 @@
-//! Teams from a provider's groups, at every sign-in through it (Portainer's automatic team membership, "SSO" 11). Each
-//! rule maps a group to a team: by its name exactly, or by a regular expression between slashes whose captures the
+//! Groups (teams in the code) from a provider's groups, at every sign-in through it ("SSO" 11, 17). By name, a
+//! person's group that is named as a Freightdock group puts them in it (case ignored); nothing is made. Each rule maps
+//! a group to a team as well: by its name exactly, or by a regular expression between slashes whose captures the
 //! team's name may use (`/^dev-(.+)$/` to `$1`). A person is put in every team their groups map to and taken out of
 //! the ones this provider put them in that they no longer map to; a membership an administrator made is never taken
 //! away by a sign-in.
@@ -17,6 +18,8 @@ use crate::error::ApiError;
 #[serde(default)]
 pub struct TeamSync {
     pub enabled: bool,
+    /// Each of the person's groups named as a Freightdock group puts them in it (`named`).
+    pub by_name: bool,
     /// A team a rule names that is not there yet is made; otherwise that rule waits until an administrator makes it.
     pub create_missing: bool,
     pub rules: Vec<TeamRule>,
@@ -57,7 +60,7 @@ fn team_name(n: &str) -> Option<String> {
 pub fn check(sync: &TeamSync) -> Result<(), ApiError> {
     for r in &sync.rules {
         if r.group.trim().is_empty() || r.team.trim().is_empty() {
-            return Err(ApiError::bad("Each team rule needs a group and a team.").field("teams"));
+            return Err(ApiError::bad("Each group rule needs a provider's group and a Freightdock group.").field("teams"));
         }
         matcher(&r.group).map_err(|e| ApiError::bad(e).field("teams"))?;
     }
@@ -85,6 +88,29 @@ pub fn wanted(groups: &[String], sync: &TeamSync) -> Vec<String> {
         }
     }
     out.into_values().collect()
+}
+
+/// The Freightdock groups named as one of `groups`, case ignored, as Freightdock names them.
+pub fn named(c: &rusqlite::Connection, groups: &[String]) -> rusqlite::Result<Vec<String>> {
+    let mut st = c.prepare("SELECT name FROM teams WHERE name = ?1")?;
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    for g in groups {
+        if let Some(n) = st.query_row([g.trim()], |r| r.get::<_, String>(0)).optional()? {
+            out.entry(n.to_lowercase()).or_insert(n);
+        }
+    }
+    Ok(out.into_values().collect())
+}
+
+/// The groups a sign-in through `sync` puts a person in: those its rules name (`wanted`), and by name those there are.
+pub fn all_wanted(c: &rusqlite::Connection, groups: &[String], sync: &TeamSync) -> rusqlite::Result<Vec<String>> {
+    let mut out: BTreeMap<String, String> = wanted(groups, sync).into_iter().map(|n| (n.to_lowercase(), n)).collect();
+    if sync.by_name {
+        for n in named(c, groups)? {
+            out.entry(n.to_lowercase()).or_insert(n);
+        }
+    }
+    Ok(out.into_values().collect())
 }
 
 /// What a sign-in changed of a person's teams.
@@ -163,7 +189,7 @@ mod tests {
     }
 
     fn sync(rules: &[(&str, &str)]) -> TeamSync {
-        TeamSync { enabled: true, create_missing: false, rules: rules.iter().map(|(g, t)| TeamRule { group: g.to_string(), team: t.to_string() }).collect() }
+        TeamSync { enabled: true, rules: rules.iter().map(|(g, t)| TeamRule { group: g.to_string(), team: t.to_string() }).collect(), ..Default::default() }
     }
 
     #[test]
@@ -183,6 +209,27 @@ mod tests {
         assert_eq!(check(&sync(&[("devs", " ")])).unwrap_err().field, Some("teams"));
         assert!(check(&sync(&[("/a{1000}{1000}{1000}/", "x")])).is_err(), "an expression too big to match at every sign-in");
         assert!(matches!(matcher("/").unwrap(), Matcher::Exact(_)), "a lone slash is a name");
+    }
+
+    #[tokio::test]
+    async fn by_name_a_person_joins_each_group_named_as_one_of_theirs_and_leaves_it_with_that_group() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        db.call(|c| {
+            c.execute_batch(
+                "INSERT INTO users (id, name, password_hash, role, created_at) VALUES (1, 'bob', '!', 'user', 0);
+                 INSERT INTO teams (id, name, created_at) VALUES (1, 'freightdockGlobalReader', 0), (2, 'FreightdockCephAdmin', 0);",
+            )?;
+            let mine = g(&["FreightdockGlobalReader", "authentik Admins", "Somewhere else"]);
+            let got = named(c, &mine)?;
+            assert_eq!(got, ["freightdockGlobalReader"], "the groups there are, case ignored, and no other");
+            let ch = apply(c, 1, "authentik", &got, false)?;
+            assert_eq!((ch.joined.as_slice(), ch.missing.as_slice(), ch.made.as_slice()), (&g(&["freightdockGlobalReader"])[..], &[][..], &[][..]), "a group of theirs Freightdock has not is no group made");
+            let ch = apply(c, 1, "authentik", &named(c, &g(&["authentik Admins"]))?, false)?;
+            assert_eq!(ch.left, ["freightdockGlobalReader"], "out of it with the group");
+            Ok(())
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
