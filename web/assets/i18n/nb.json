@@ -1947,6 +1947,28 @@
     "from_provider": "Satt her av innloggingstilbyderen {provider}: den tar dem ut igjen når gruppen deres forsvinner.",
     "by_provider": "fra {provider}",
     "admins_members": "alle administratorer",
-    "group_note": "En innloggingstilbyder med grupper etter navn setter folk i en gruppe som heter det samme som en av gruppene deres hos tilbyderen, uten hensyn til store og små bokstaver."
+    "group_note": "En innloggingstilbyder med grupper etter navn setter folk i en gruppe som heter det samme som en av gruppene deres hos tilbyderen, uten hensyn til store og små bokstaver.",
+    "fixed": "blir",
+    "fixed_title": "Det som gjør administratorene til det de er: kan ikke fjernes.",
+    "path_placeholder": "Skriv en sti, eller navnet på en stack eller node",
+    "no_path": "Ingen slik sti her. En sti du skriver blir likevel brukt.",
+    "paths": {
+      "root": "alt",
+      "access": "brukere, grupper, roller og tillatelser",
+      "settings": "Freightdocks egne innstillinger",
+      "logs": "aktivitets- og innloggingsloggen",
+      "cluster": "managere, klyngeinnstillinger, oppgraderinger, sikkerhetskopier, join-tokener",
+      "nodes": "alle noder",
+      "node": "en node",
+      "stacks": "alle stacker, og å lage en",
+      "stack": "en stack",
+      "network": "adressepoolen og trafikkartet",
+      "storage": "all lagring, og oppsettet av Ceph",
+      "one_storage": "en lagring",
+      "integrations": "registre, varsler og Portainer",
+      "registries": "innlogginger til registre",
+      "notifications": "hvor klyngens nyheter sendes",
+      "portainer": "import fra Portainer"
+    }
   }
 }

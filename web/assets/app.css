@@ -375,4 +375,9 @@
 /* ------------------------------------------------------------ a role's privileges ("Access" 25) */
 /* One fieldset per kind of privilege (Stack, Node, Sys...), side by side where they fit. */
 .fd-priv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; }
+/* The path of a permission: typed, or picked from a list under it that narrows as one types. */
+.fd-path-picker .fui-combobox__pop { width: max(100%, 380px); }
+.fd-path-picker .fui-combobox__option { flex-direction: column; align-items: flex-start; gap: 0; }
+.fd-path-picker__path { max-width: 100%; overflow-wrap: anywhere; }
+.fd-path-picker__what { max-width: 100%; }
 .fd-priv-grid fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }

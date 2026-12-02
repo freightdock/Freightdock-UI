@@ -198,7 +198,7 @@ anybody signed in reaches, whose rows may be held to a privilege each.
 | `GET /api/privileges` | session | every privilege (`root` marked) and role, for the pages ("Access" 25) |
 | `GET /api/me/permissions` | session | `{allow, deny, read_only, only}`: what the one asking may do |
 | `GET /api/roles`, `POST /api/roles`, `PUT /api/roles/{name}`, `DELETE /api/roles/{name}` | Access.Audit / Access.Modify on /access | roles: `{name, privs}`; a built-in one never changes, one in use is not removed |
-| `GET /api/permissions`, `POST /api/permissions`, `DELETE /api/permissions/{id}` | Access.Audit / Access.Modify on /access | `{path, role, user_id | team_id | builtin_group, deny}`; refused (409) if it leaves nobody with Access.Modify on /access |
+| `GET /api/permissions`, `POST /api/permissions`, `DELETE /api/permissions/{id}` | Access.Audit / Access.Modify on /access | `{path, role, user_id | team_id | builtin_group, deny}`; refused (409) if it leaves nobody with Access.Modify on /access; the list marks the Administrators' `Administrator` on `/` `fixed`, and removing it is refused (409) |
 | `GET /api/users/{id}/permissions` | Access.Audit on /access | what that person ends up with |
 | `POST /api/me/confirm` | session | `{password, code}`: the password (and code, with two-factor on) again makes the session recent (204); a wrong one 400 with `field`, the code wanted 400 `code: "totp"`, through a provider 409 `code: "sso"`; held to the sign-in limit, in the auth log |
 | `GET /api/users/{id}/avatar` | session | one's own picture (an administrator: anybody's), fetched from the provider's address and kept a day; PNG/JPEG/GIF/WebP only |

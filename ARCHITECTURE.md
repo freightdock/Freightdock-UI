@@ -234,7 +234,7 @@ most once a minute, and the shell makes its menus again when that changes.
 
 **Permissions in the UI.** `state.can(privilege, path)` (the server's rules, from `/api/me`) decides whether a
 button is drawn; the server refuses the rest all the same. Roles and permissions are `/permissions`
-(`permissions.js`), and a stack's or node's Permissions button opens the same list for its path. Users are `/users` (groups are on `/permissions`), the activity log `/activity`, the auth log `/auth-log`, Settings (appearance,
+(`permissions.js`; the Path field lists every path from `paths.js`, narrowed as one types), and a stack's or node's Permissions button opens the same list for its path. Users are `/users` (groups are on `/permissions`), the activity log `/activity`, the auth log `/auth-log`, Settings (appearance,
 sign-in providers, two-factor) `/settings`. Account has the person's own password, two-factor, the link to a provider,
 API tokens and the CA to trust.
 

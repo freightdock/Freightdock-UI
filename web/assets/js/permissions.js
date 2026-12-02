@@ -15,6 +15,7 @@ import { status } from '../finui/components/badge/badge.js';
 import { callout } from '../finui/components/callout/callout.js';
 import { toast } from '../finui/components/toast/toast.js';
 import { confirm } from './confirm.js';
+import { pathOptions, matchPaths } from './paths.js';
 import { t } from './i18n.js';
 
 const manages = () => can('Access.Modify', '/access');
@@ -52,9 +53,67 @@ function subject(value) {
   return null;
 }
 
-/** The form that adds a permission: on `path` (fixed), or on a path typed. */
+/** The cluster's nodes, stacks and storage, for the paths; what cannot be read is left out. */
+async function clusterPaths() {
+  const list = (url) => get(url).then((x) => (Array.isArray(x) ? x : [])).catch(() => []);
+  const [nodes, stacks, storage] = await Promise.all([list('/api/cluster/nodes'), list('/api/cluster/stacks'), list('/api/cluster/storage')]);
+  return pathOptions({ nodes, stacks, storage }, (key, vars) => t(key, vars));
+}
+
+/** A path, typed or picked: the list under the field holds every path there is (each stack by its number and name,
+ *  each node and storage), narrowed as one types; a path not in it can still be typed. Arrows and Enter pick. */
+function pathPicker(id, start) {
+  const input = h('input', { class: 'fui-field__input mono', id, value: start, placeholder: t('perms.path_placeholder'), autocomplete: 'off', spellcheck: false,
+    role: 'combobox', 'aria-expanded': 'false', 'aria-autocomplete': 'list', 'aria-controls': `${id}-list` });
+  const list = h('ul', { class: 'fui-combobox__list', role: 'listbox', id: `${id}-list` });
+  const pop = h('div', { class: 'fui-combobox__pop', hidden: true }, list);
+  const root = h('div', { class: 'fui-combobox fd-path-picker' }, input, pop);
+  let options = [], shown = [], active = 0, open = false;
+  const loaded = clusterPaths().then((o) => { options = o; if (open) draw(); });
+  function draw() {
+    // Opened on a path already chosen, the whole list shows; typing narrows it.
+    shown = matchPaths(options, input.dataset.typed === '1' ? input.value : '');
+    active = Math.min(active, Math.max(0, shown.length - 1));
+    if (!shown.length) { mount(list, h('li', { class: 'fui-combobox__empty' }, t('perms.no_path'))); input.removeAttribute('aria-activedescendant'); return; }
+    mount(list, shown.map((o, i) => h('li', { id: `${id}-o${i}`, role: 'option', class: ['fui-combobox__option', i === active && 'is-active'], 'aria-selected': String(o.path === input.value),
+      onPointerdown: (e) => { e.preventDefault(); pick(o); },
+      onPointermove: () => { if (active !== i) { active = i; draw(); } } },
+      h('span', { class: 'fd-path-picker__path mono' }, o.path),
+      h('span', { class: 'fd-path-picker__what sub truncate' }, o.name ? `${o.name} · ${o.what}` : o.what))));
+    input.setAttribute('aria-activedescendant', `${id}-o${active}`);
+    list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+  }
+  function show() {
+    if (open) return;
+    open = true; pop.hidden = false; input.setAttribute('aria-expanded', 'true');
+    draw();
+    document.addEventListener('pointerdown', outside, true);
+  }
+  function hide() {
+    if (!open) return;
+    open = false; pop.hidden = true; input.setAttribute('aria-expanded', 'false'); input.dataset.typed = '';
+    document.removeEventListener('pointerdown', outside, true);
+  }
+  function pick(o) { input.value = o.path; hide(); }
+  const outside = (e) => { if (!root.contains(e.target)) hide(); };
+  input.addEventListener('focus', show);
+  input.addEventListener('click', show);
+  input.addEventListener('input', () => { input.dataset.typed = '1'; active = 0; if (open) draw(); else show(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) show(); else { active = Math.min(shown.length - 1, active + 1); draw(); } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); draw(); }
+    else if (e.key === 'Enter' && open && shown[active]) { e.preventDefault(); pick(shown[active]); }
+    // Escape closes the list and stops there, so the dialog or page under it stays.
+    else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); hide(); }
+    else if (e.key === 'Tab') hide();
+  });
+  return { el: root, input, loaded };
+}
+
+/** The form that adds a permission: on `path` (fixed), or on a path typed or picked. */
 function addForm({ path, users, teams, roles, done }) {
-  const pathIn = h('input', { class: 'fui-field__input mono', id: 'perm-path', value: path || '/', placeholder: '/stacks/105', autocomplete: 'off' });
+  const picker = path ? null : pathPicker('perm-path', '/');
+  const pathIn = picker ? picker.input : null;
   const who = whoSelect('perm-who', users, teams);
   const role = roleSelect('perm-role', roles);
   const deny = h('input', { type: 'checkbox', id: 'perm-deny' });
@@ -62,7 +121,7 @@ function addForm({ path, users, teams, roles, done }) {
   const add = button({ variant: 'primary', type: 'submit' }, t('perms.add'));
   const form = h('form', { class: 'stack', novalidate: true },
     h('div', { class: 'row row--bottom wrap' },
-      path ? null : field('perm-path', t('perms.path'), pathIn),
+      picker ? h('div', { class: 'fui-field grow' }, h('label', { htmlFor: 'perm-path', class: 'fui-field__label' }, t('perms.path')), picker.el) : null,
       field('perm-who', t('perms.who'), who), field('perm-role', t('perms.role'), role)),
     h('label', { class: 'row' }, deny, h('span', null, t('perms.deny_label'))),
     h('div', { class: 'row' }, add), said);
@@ -93,7 +152,8 @@ function permissionTable(rows, done, { showPath = true } = {}) {
       { label: t('perms.who'), cell: (p) => whom(p), sort: (p) => whom(p) },
       { label: t('perms.role'), cell: (p) => h('span', { class: 'mono' }, p.role), sort: (p) => p.role },
       { label: '', cell: (p) => p.deny ? status({ tone: 'critical' }, t('perms.denied')) : status({ tone: 'good' }, t('perms.allowed')), sort: (p) => (p.deny ? 0 : 1) },
-      manages() ? { label: '', nosort: true, cell: (p) => h('div', { class: 'row row--end' }, button({ size: 'sm', variant: 'danger', onClick: () => removePermission(p, done) }, t('common.remove'))) } : null,
+      manages() ? { label: '', nosort: true, cell: (p) => (p.fixed ? h('span', { class: 'faint', title: t('perms.fixed_title') }, t('perms.fixed'))
+        : h('div', { class: 'row row--end' }, button({ size: 'sm', variant: 'danger', onClick: () => removePermission(p, done) }, t('common.remove')))) } : null,
     ].filter(Boolean),
   });
 }
@@ -211,7 +271,7 @@ function roleTable(roles, privileges, reload) {
   return table({
     rows: roles, dense: true, label: t('perms.roles'), empty: [t('perms.no_roles'), ''],
     columns: [
-      { label: t('perms.role'), cell: (r) => h('span', { class: 'row' }, h('span', { class: 'mono' }, r.name), r.builtin ? status({ tone: 'info' }, t('perms.builtin_word')) : null), sort: (r) => r.name },
+      { label: t('perms.role'), cell: (r) => h('span', { class: 'row nowrap' }, h('span', { class: 'mono' }, r.name), r.builtin ? status({ tone: 'info' }, t('perms.builtin_word')) : null), sort: (r) => r.name },
       { label: t('perms.privileges'), cell: (r) => h('span', { class: 'sub' }, r.privs.length === privileges.length ? t('perms.all') : r.privs.join(', ')) },
       { label: '', cell: (r) => (r.privs.some((p) => root.has(p)) ? status({ tone: 'warning', title: t('perms.root_title') }, t('perms.root')) : '') },
       manages() ? { label: '', nosort: true, cell: (r) => (r.builtin ? '' : h('div', { class: 'row row--end nowrap' },

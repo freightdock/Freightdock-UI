@@ -1947,6 +1947,28 @@
     "from_provider": "Put here by the sign-in provider {provider}: it takes them out again when their group goes.",
     "by_provider": "from {provider}",
     "admins_members": "every Administrator",
-    "group_note": "A sign-in provider with groups by name on puts people in a group named as one of their provider's groups, case ignored."
+    "group_note": "A sign-in provider with groups by name on puts people in a group named as one of their provider's groups, case ignored.",
+    "fixed": "stays",
+    "fixed_title": "What makes the Administrators what they are: it cannot be removed.",
+    "path_placeholder": "Type a path, a stack's or node's name",
+    "no_path": "No such path here. A path typed is still taken.",
+    "paths": {
+      "root": "everything",
+      "access": "users, groups, roles and permissions",
+      "settings": "Freightdock's own settings",
+      "logs": "the activity and auth logs",
+      "cluster": "managers, cluster settings, upgrades, backups, join tokens",
+      "nodes": "every node",
+      "node": "a node",
+      "stacks": "every stack, and making one",
+      "stack": "a stack",
+      "network": "the address pool and the traffic map",
+      "storage": "every storage, and Ceph's setup",
+      "one_storage": "a storage",
+      "integrations": "registries, notifications and Portainer",
+      "registries": "registry logins",
+      "notifications": "where the cluster's news goes",
+      "portainer": "importing from Portainer"
+    }
   }
 }

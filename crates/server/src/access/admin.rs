@@ -196,21 +196,28 @@ async fn remove_role(State(app): State<App>, a: Admin, Path(name): Path<String>)
     }
 }
 
-/// `GET /api/permissions`: every permission, with whom it is to.
+/// The permission that makes the Administrators what they are: `Administrator` on `/`, allowed. It is never removed,
+/// whoever else manages access ("Access" 25).
+const FIXED: &str = "builtin_group = 'admins' AND path = '/' AND role = 'Administrator' AND deny = 0";
+
+/// `GET /api/permissions`: every permission, with whom it is to, and whether it is the one that stays (`fixed`).
 async fn list(State(app): State<App>, _a: Admin) -> ApiResult<Json<Value>> {
     let rows = app
         .db
         .call(|c| {
             let rows: Vec<Value> = c
                 .prepare(
-                    "SELECT p.id, p.path, p.role, p.user_id, u.name, p.team_id, t.name, p.builtin_group, p.deny, p.created_at FROM permissions p
-                     LEFT JOIN users u ON u.id = p.user_id LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.path, p.id",
+                    &format!(
+                        "SELECT p.id, p.path, p.role, p.user_id, u.name, p.team_id, t.name, p.builtin_group, p.deny, p.created_at,
+                                p.id IN (SELECT id FROM permissions WHERE {FIXED}) FROM permissions p
+                         LEFT JOIN users u ON u.id = p.user_id LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.path, p.id"
+                    ),
                 )?
                 .query_map([], |r| {
                     Ok(json!({ "id": r.get::<_, i64>(0)?, "path": r.get::<_, String>(1)?, "role": r.get::<_, String>(2)?,
                         "user": r.get::<_, Option<i64>>(3)?.map(|id| json!({ "id": id, "name": r.get::<_, Option<String>>(4).ok().flatten() })),
                         "team": r.get::<_, Option<i64>>(5)?.map(|id| json!({ "id": id, "name": r.get::<_, Option<String>>(6).ok().flatten() })),
-                        "builtin_group": r.get::<_, Option<String>>(7)?, "deny": r.get::<_, bool>(8)?, "created_at": r.get::<_, i64>(9)? }))
+                        "builtin_group": r.get::<_, Option<String>>(7)?, "deny": r.get::<_, bool>(8)?, "created_at": r.get::<_, i64>(9)?, "fixed": r.get::<_, bool>(10)? }))
                 })?
                 .collect::<Result<_, _>>()?;
             Ok(rows)
@@ -303,22 +310,25 @@ async fn add(State(app): State<App>, a: Admin, Json(b): Json<PermBody>) -> ApiRe
     Ok((StatusCode::CREATED, Json(json!({ "id": id, "path": path, "role": role, "deny": b.deny }))))
 }
 
-/// `DELETE /api/permissions/{id}`.
+/// `DELETE /api/permissions/{id}`. The Administrators' own stays (`FIXED`), and none goes that would lock everybody
+/// out.
 async fn remove(State(app): State<App>, a: Admin, Path(id): Path<i64>) -> ApiResult<StatusCode> {
-    let r = app
+    let (path, role) = app
         .db
         .call(move |c| {
-            let was: Option<(String, String)> = c.query_row("SELECT path, role FROM permissions WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-            let Some(was) = was else { return Ok(None) };
-            Ok(Some((guarded(c, |tx| tx.execute("DELETE FROM permissions WHERE id = ?1", [id]))?, was)))
+            let was: Option<(String, String, bool)> = c
+                .query_row(&format!("SELECT path, role, id IN (SELECT id FROM permissions WHERE {FIXED}) FROM permissions WHERE id = ?1"), [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()?;
+            Ok(match was {
+                None => Err(ApiError::not_found("permission")),
+                Some((_, _, true)) => Err(ApiError::conflict("The Administrators' permission on / stays: it is what makes them Administrators.")),
+                Some((path, role, false)) => match guarded(c, |tx| tx.execute("DELETE FROM permissions WHERE id = ?1", [id]))? {
+                    Err(()) => Err(ApiError::conflict(LOCKED_OUT)),
+                    Ok(_) => Ok((path, role)),
+                },
+            })
         })
-        .await?;
-    match r {
-        None => Err(ApiError::not_found("permission")),
-        Some((Err(()), _)) => Err(ApiError::conflict(LOCKED_OUT)),
-        Some((Ok(_), (path, role))) => {
-            audit::record(&app.db, Some(&a.0.session.user), a.0.ip.clone(), Entry { action: "access.permission.remove", target: Some(path), detail: Some(role) }).await;
-            Ok(StatusCode::NO_CONTENT)
-        }
-    }
+        .await??;
+    audit::record(&app.db, Some(&a.0.session.user), a.0.ip.clone(), Entry { action: "access.permission.remove", target: Some(path), detail: Some(role) }).await;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -211,3 +211,19 @@ async fn a_person_or_group_change_that_leaves_nobody_to_manage_access_is_refused
     assert_eq!(w.as_("nobody", "DELETE", &format!("/api/teams/{keepers}"), None).await.0, StatusCode::CONFLICT, "removing the group");
     assert!(through(&w, "nobody", "GET", "/api/users").await, "nothing changed");
 }
+
+#[tokio::test]
+async fn the_administrators_permission_on_the_root_stays_even_when_somebody_else_manages_access() {
+    let w = World::new().await;
+    // Somebody else may manage access, so taking the Administrators' away would lock nobody out: it stays all the same.
+    assert_eq!(w.as_("admin", "POST", "/api/permissions", Some(json!({ "path": "/", "role": "Administrator", "user_id": 11 }))).await.0, StatusCode::CREATED);
+    let (_, list) = w.as_("admin", "GET", "/api/permissions", None).await;
+    let rows = list["permissions"].as_array().unwrap();
+    let admins = rows.iter().find(|p| p["builtin_group"] == "admins").unwrap();
+    assert_eq!(admins["fixed"], true, "the list says so, for the page to offer no Remove");
+    assert!(rows.iter().filter(|p| p["builtin_group"] != "admins").all(|p| p["fixed"] == false), "{list}");
+    let (s, b) = w.as_("admin", "DELETE", &format!("/api/permissions/{}", admins["id"]), None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    let users = rows.iter().find(|p| p["builtin_group"] == "users").unwrap();
+    assert_eq!(w.as_("admin", "DELETE", &format!("/api/permissions/{}", users["id"]), None).await.0, StatusCode::NO_CONTENT, "the Users' can go");
+}
